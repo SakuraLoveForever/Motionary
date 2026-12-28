@@ -34,10 +34,11 @@ window.effect = {
 ```sh
 python -m pip install playwright
 python -m playwright install chromium
-python scripts/covers.py eclipse --ms 970
+python scripts/covers.py eclipse
 node scripts/catalog.mjs
 node scripts/catalog.mjs --check
 python tests/smoke.py
+python tests/eclipse_motion.py
 ```
 
 将 `eclipse` 替换为新词条的 id。可以在元数据里用 `coverMs` 指定默认截图时间，单位为毫秒。省略 id 将重新渲染全部封面。提交前请查看封面，实测鼠标、触摸和键盘，并确认桌面和窄屏都能打开词条和源码。

@@ -111,8 +111,49 @@
   function qEdge(z) { return Math.min(1, z * 28); }
   let viewportW, viewportH, left, upper, scale, dpr;
   const SUN_X = 530, Y = 300, R = 106, DAY_X = 270, DISTANCE = SUN_X - DAY_X;
-  let position = 1, velocity = 0, target = true, dragging = null, raf = 0, previous = 0;
-  let burst = -100, burstDirection = 1, time = 0, lastN = -1;
+  let position = 1, target = true, dragging = null, raf = 0, previous = 0;
+  let motion = null, lastN = -1;
+  // The original interaction pauses and pulls back before completing the slide.
+  // Positions are normalized to this scene's track; the curves contain no assets.
+  const normalizeX = keys => keys.map((value, index) => index % 2 ? (value - 274.4) / (542 - 274.4) : value);
+  const closeX = normalizeX([8,274.4,15,278,28,281,36,290,45,315,54,350,60,369,63,373,66,371,72,352,78,329,82,323,85,327,90,350,93,373,96,398,99,424,102,449,105,471,108,490,111,505,114,516,117,527,120,533,123,539,127,542,139,546,147,545,166,542]);
+  const openX = normalizeX([354,542,358,535,366,523,374,503,386,470,390,463,393,461,396,465,402,484,409,505,412,508,415,506,418,496,422,475,426,443,434,377,438,348,442,325,446,305,450,294,454,283,458,276,462,274,470,271,482,272,520,274.4]);
+  const closeY = [8,0,33,-1.5,63,-7.5,83,3.5,97,3,114,0];
+  const openY = [354,0,389,6.5,395,6.5,414,-4.5,425,-4.5,448,0];
+  function ramp(t, keys) {
+    if (t <= keys[0]) return keys[1];
+    for (let i = 2; i < keys.length; i += 2) {
+      if (t <= keys[i]) return mix(keys[i - 1], keys[i + 1], clamp((t - keys[i - 2]) / (keys[i] - keys[i - 2])));
+    }
+    return keys[keys.length - 1];
+  }
+  function frame(t, closing) {
+    const night = closing ? ramp(t, [89,0,96,.055,102,.26,108,.56,114,.78,120,.97,124,1])
+      : ramp(t, [410,1,420,.957,430,.80,442,.58,454,.37,466,.17,478,.035,491,0]);
+    const pulse = closing ? smooth(101,113,t) * (1-smooth(179,267,t))
+      : smooth(378,415,t) * (1-smooth(477,511,t));
+    return {t, closing, p: ramp(t, closing ? closeX : openX), y: ramp(t, closing ? closeY : openY), night,
+      pulse, age: closing ? Math.max(0,(t-101)/60) : Math.max(0,(t-378)/60)};
+  }
+  let state = frame(320, true);
+  // Invert just the completing portion. A release continues from the hand's
+  // exact position without replaying the click's initial hesitation.
+  function direct(p, closing) {
+    const inverse = (keys, from, to) => keys.filter((_, i) => keys[i - i % 2] >= from && keys[i - i % 2] <= to);
+    const keys = closing ? [8,0,...inverse(closeX,93,123),127,1]
+      : [354,1,...inverse(openX,418,458),466,0];
+    let t = keys[0];
+    for (let i = 2; i < keys.length; i += 2) {
+      const a = keys[i - 1], b = keys[i + 1];
+      if ((closing && p <= b) || (!closing && p >= b)) {
+        t = mix(keys[i - 2], keys[i], clamp((p-a)/(b-a)));break;
+      }
+      t = keys[i];
+    }
+    const value = frame(t, closing);value.p = p;value.y = 0;return value;
+  }
+  function setState(value) {state = value;position = value.p;}
+
   const stars = [], particles = Array.from({length: 3000}, (_, i) => ({
     a: random() * TAU, speed: .18 + random() ** 1.6 * 1.7, spin: .68 + random() * .75,
     delay: random() * .22, size: .55 + random(), color: random(), alpha: .2 + random() * .8,
@@ -150,10 +191,9 @@
     wake();
   }
   function drawScene() {
-    const p = clamp(position), night = smooth(.25, .91, p);
-    const age = time - burst;
-    const pulse = age < 2.6 ? smooth(0, .13, age) * (1 - smooth(.85, 2.6, age)) : 0;
-    const mx = DAY_X + position * DISTANCE;
+    const p = clamp(position), {night, age} = state;
+    const pulse = reduced.matches ? 0 : state.pulse;
+    const mx = DAY_X + position * DISTANCE, my = Y + state.y;
     const mw = viewportW / scale, mh = viewportH / scale;
     const key = `${night.toFixed(3)}/${p.toFixed(3)}/${options.glow}`;
     if (key !== skyKey) {
@@ -199,20 +239,20 @@
     drawParticles(age, pulse, mx, night);
     const corona = smooth(.88, 1, p) * (.25 + pulse * .75);
     if (corona > .005) {
-      glow(mx, Y, 223, [146, 211, 244], corona * .25);
-      const g = ctx.createRadialGradient(mx, Y, R - 2, mx, Y, R + 24);
+      glow(mx, my, 223, [146, 211, 244], corona * .25);
+      const g = ctx.createRadialGradient(mx, my, R - 2, mx, my, R + 24);
       g.addColorStop(0, rgb(240, 249, 255, .7 * corona * options.glow));
       g.addColorStop(.09, rgb(230, 244, 255, corona * options.glow));
       g.addColorStop(.22, rgb(173, 217, 245, .24 * corona * options.glow));g.addColorStop(1, 'transparent');
-      circle(mx, Y, R + 24, g);
+      circle(mx, my, R + 24, g);
     }
-    glow(mx + 3, Y + 11, 128, [12, 14, 19], .30 * (1 - night));
+    glow(mx + 3, my + 11, 128, [12, 14, 19], .30 * (1 - night));
     lunarSurface(position, night);
-    ctx.drawImage(globe, mx - R, Y - R, R * 2, R * 2);
+    ctx.drawImage(globe, mx - R, my - R, R * 2, R * 2);
     const diamond = (1 - smooth(.02, .105, Math.abs(1 - p))) * pulse;
     if (diamond > .002) {
-      ctx.globalCompositeOperation = 'lighter';glow(mx + R - 3, Y - 3, 112, [255, 186, 104], diamond * .54);
-      glow(mx + R - 3, Y - 3, 26, [255, 251, 225], diamond * .9);ctx.globalCompositeOperation = 'source-over';
+      ctx.globalCompositeOperation = 'lighter';glow(mx + R - 3, my - 3, 112, [255, 186, 104], diamond * .54);
+      glow(mx + R - 3, my - 3, 26, [255, 251, 225], diamond * .9);ctx.globalCompositeOperation = 'source-over';
     }
     if (night !== lastN) {root.style.backgroundColor = rgb(mix(232, 10, night), mix(232, 15, night), mix(228, 24, night));lastN = night;}
   }
@@ -223,7 +263,7 @@
     for (let i = 0; i < options.particles; i++) {
       const q = particles[i], life = age - q.delay;
       if (life < 0) continue;
-      const travel = burstDirection > 0 ? life : 2.2 - life;
+      const travel = state.closing ? life : 2.2 - life;
       const radius = 109 + q.speed * (travel * 165 + travel * travel * 65);
       if (radius < 108) continue;
       const angle = q.a + q.arm * .16 - q.spin * (travel * 2.1 + Math.log(radius / 109));
@@ -243,65 +283,96 @@
   function wake() {
     if (!raf && !document.hidden) {previous = performance.now();raf = requestAnimationFrame(tick);}
   }
-  function emit() {
+  function emit(dark) {
+    const changed = target !== Boolean(dark);
+    target = Boolean(dark);
     root.dataset.theme = target ? 'dark' : 'light';
     button.setAttribute('aria-checked', String(target));
     document.querySelector('meta[name="theme-color"]').content = target ? '#0b1019' : '#e8e8e5';
-    dispatchEvent(new CustomEvent('eclipsechange', {detail: {dark: target}}));
+    if (changed) dispatchEvent(new CustomEvent('eclipsechange', {detail: {dark: target}}));
+  }
+  function settle(dark) {
+    motion = null;emit(dark);setState(dark ? frame(320,true) : frame(521,false));wake();
+  }
+  function play(closing, start, backwards = false) {
+    emit(backwards ? !closing : closing);
+    if (reduced.matches) {settle(target);return;}
+    const initial = frame(start,closing);
+    motion = {kind: 'curve', closing, offset: state.p-initial.p, lift: state.y-initial.y, elapsed: 0, t: start, end: backwards ? (closing ? 8 : 354) : (closing ? 293 : 521), direction: backwards ? -1.62 : 1};
+    wake();
+  }
+  function returnHome(dark) {
+    emit(dark);
+    if (reduced.matches) {settle(dark);return;}
+    motion = {kind: 'return', from: {...state}, elapsed: 0, dark};wake();
   }
   function choose(dark) {
-    const changed = target !== Boolean(dark);
-    target = Boolean(dark);
-    if (changed) {burst = time;burstDirection = target ? 1 : -1;emit();}
-    if (reduced.matches) {position = +target;velocity = 0;burst = -100;}
-    wake();
+    dark = Boolean(dark);
+    if (dark === target) return;
+    if (reduced.matches) {settle(dark);return;}
+    if (motion?.kind === 'curve' && state.t < (state.closing ? 125 : 460)) {
+      play(state.closing,state.t,dark !== state.closing);
+    } else if (motion?.kind === 'return' || dragging?.moved) {
+      const start = direct(clamp(position),dark);
+      play(dark,start.t);
+    } else play(dark,dark ? 8 : 354);
   }
   function tick(now) {
     raf = 0;
-    const dt = Math.min(.12, Math.max(.001, (now - previous) / 1000 || .016)) * options.speed;
-    previous = now;time += dt;
-    if (!dragging?.moved) {
-      const delta = +target - position;
-      const steps = Math.ceil(dt * 120), step = dt / steps;
-      for (let i = 0; i < steps; i++) {
-        velocity += ((+target - position) * 82 - velocity * 15.8) * step;
-        position += velocity * step;
+    const dt = Math.min(.15, Math.max(0,(now-previous)/1000)) * options.speed;
+    previous = now;
+    if (motion && !dragging) {
+      if (motion.kind === 'curve') {
+        motion.t += dt * 60 * motion.direction;
+        motion.elapsed += dt;
+        if ((motion.t-motion.end)*motion.direction >= 0) {
+          settle(target);
+        } else {
+          const next = frame(motion.t,motion.closing), continuity = 1-smooth(0,.16,motion.elapsed);
+          next.p += motion.offset*continuity;next.y += motion.lift*continuity;setState(next);
+        }
+      } else {
+        motion.elapsed += dt;
+        const u = clamp(motion.elapsed/.28), eased = 1-(1-u)**3;
+        const value = direct(mix(motion.from.p,+motion.dark,eased),!motion.dark);
+        value.y = mix(motion.from.y,0,eased);
+        value.night = mix(motion.from.night,+motion.dark,eased);
+        value.pulse = motion.from.pulse*(1-eased);
+        setState(value);
+        if (u >= 1) settle(motion.dark);
       }
-      if (Math.abs(delta) < .00017 && Math.abs(velocity) < .001) {position = +target;velocity = 0;}
     }
     drawScene();
-    const active = Math.abs(position - +target) > .00001 || Math.abs(velocity) > .00001 || time - burst < 2.65;
-    if (active && !dragging?.moved && !document.hidden) raf = requestAnimationFrame(tick);
+    if (motion && !dragging && !document.hidden && !raf) raf = requestAnimationFrame(tick);
   }
   button.addEventListener('pointerdown', event => {
     if (dragging || event.button !== 0) return;
     button.setPointerCapture(event.pointerId);
-    dragging = {id: event.pointerId, x: event.clientX, p: position, origin: target, moved: false};
+    dragging = {id: event.pointerId, x: event.clientX, p: position, origin: target, moved: false,
+      closing: motion?.kind === 'curve' && state.t < (state.closing ? 126 : 461) ? state.closing : !target};
   });
   button.addEventListener('pointermove', event => {
     if (!dragging || dragging.id !== event.pointerId) return;
-    const distance = event.clientX - dragging.x;
-    if (!dragging.moved && Math.abs(distance) < 4) return;
-    dragging.moved = true;
-    root.classList.add('dragging');
-    position = clamp(dragging.p + distance / (DISTANCE * scale));velocity = 0;
-    if (reduced.matches) position = position > .5 ? 1 : 0;
+    const distance = event.clientX-dragging.x;
+    if (!dragging.moved && Math.abs(distance)<4) return;
+    dragging.moved = true;motion = null;root.classList.add('dragging');
+    const p = clamp(dragging.p+distance/(DISTANCE*scale));
+    setState(reduced.matches ? frame(p>.5 ? 320 : 521,p>.5) : direct(p,dragging.closing));
     wake();
   });
   function release(event, cancelled = false) {
     if (!dragging || dragging.id !== event.pointerId) return;
     const drag = dragging;dragging = null;root.classList.remove('dragging');
-    if (cancelled) choose(drag.origin);
-    else if (drag.moved) {
-      const dark = position > .5;
-      if (dark === target) {burst = time;burstDirection = dark ? 1 : -1;}
-      choose(dark);
-    } else choose(!target);
-    wake();
+    if (!drag.moved) {if (!cancelled) choose(!target);wake();return;}
+    const dark = cancelled ? drag.origin : position>.5;
+    if (reduced.matches) {settle(dark);return;}
+    if (cancelled || dark === drag.origin) {returnHome(dark);return;}
+    const next = direct(clamp(position),dark);
+    play(dark,next.t);
   }
   button.addEventListener('pointerup', event => release(event));
-  button.addEventListener('pointercancel', event => release(event, true));
-  button.addEventListener('lostpointercapture', event => release(event, true));
+  button.addEventListener('pointercancel', event => release(event,true));
+  button.addEventListener('lostpointercapture', event => release(event,true));
   button.addEventListener('click', event => {if (event.detail === 0 && !dragging) choose(!target);});
   button.addEventListener('keydown', event => {if (event.repeat && (event.key === ' ' || event.key === 'Enter')) event.preventDefault();});
   addEventListener('keydown', event => {
@@ -309,10 +380,10 @@
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {event.preventDefault();choose(event.key === 'ArrowRight');}
     else if ((event.key === ' ' || event.key === 'Enter') && event.target !== button) {event.preventDefault();choose(!target);}
   });
-  reduced.addEventListener('change', () => {if (reduced.matches) {position = +target;velocity = 0;burst = -100;}wake();});
-  addEventListener('resize', resize);
+  reduced.addEventListener('change', () => {if (reduced.matches) settle(target);else wake();});
+  addEventListener('resize',resize);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {cancelAnimationFrame(raf);raf = 0;} else {previous = performance.now();wake();}
+    if (document.hidden) {cancelAnimationFrame(raf);raf = 0;} else wake();
   });
   window.eclipse = Object.freeze({
     toggle() {choose(!target);},

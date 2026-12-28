@@ -46,6 +46,6 @@ window.MOTIONARY = [
         "unit": "×"
       }
     ],
-    "coverMs": 970
+    "coverMs": 2450
   }
 ];

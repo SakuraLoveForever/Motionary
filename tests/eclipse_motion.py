@@ -1,0 +1,93 @@
+"""Check the visible motion of the switch at a fixed clock rate in Chromium."""
+import sys
+from playwright.sync_api import sync_playwright
+
+from smoke import local_site
+
+
+# Observe the canvas output rather than exporting private animation state.
+OBSERVE = """
+const proto = CanvasRenderingContext2D.prototype;
+const draw = proto.drawImage;
+window.seen = {x: null, sparks: 0, frames: 0};
+proto.drawImage = function (image, ...args) {
+  if (this.canvas.isConnected && args.length === 4) {
+    const [x, y, w, h] = args;
+    if (w >= 200 && w <= 220 && h === w) {
+      const center = new DOMPoint(x + w / 2, y + h / 2).matrixTransform(this.getTransform());
+      seen.x = Math.round(center.x);
+      seen.frames++;
+    } else if (h < 20) {
+      seen.sparks++;
+    } else if (w >= 800) {
+      seen.sparks = 0;
+    }
+  }
+  return draw.call(this, image, ...args);
+};
+"""
+
+
+def check(page):
+    def sample(ms):
+        page.clock.run_for(ms)
+        return page.evaluate("seen.x")
+
+    def near(x, expected, tolerance=3):
+        assert abs(x - expected) <= tolerance, (x, expected)
+
+    def drag(start, end):
+        page.mouse.move(start, 300)
+        page.mouse.down()
+        page.mouse.move(end, 300, steps=4)
+        near(sample(32), end)
+
+    near(sample(32), 530)
+    page.mouse.click(530, 300)
+    opening = [sample(656), sample(304), sample(512), sample(1456)]
+    print("opening", opening)
+    assert 438 < opening[0] < 472 and opening[1] - opening[0] > 30
+    assert opening[2] < 360
+    near(opening[3], 270)
+
+    page.keyboard.press("ArrowRight")
+    closing = [sample(880), sample(320), sample(720), sample(2960)]
+    print("closing", closing)
+    assert 345 < closing[0] < 383 and closing[0] - closing[1] > 30
+    assert closing[2] > 518
+    near(closing[3], 530)
+
+    drag(530, 439)
+    assert page.evaluate("seen.sparks > 0"), "No particle response while dragging"
+    page.mouse.up()
+    assert 439 < sample(80) < 530
+    near(sample(240), 530)
+    assert page.evaluate("eclipse.dark")
+
+    drag(530, 330)
+    page.mouse.up()
+    assert sample(32) <= 333, "Release restarted the whole animation"
+    near(sample(2900), 270)
+    assert not page.evaluate("eclipse.dark")
+    drag(270, 490)
+    assert page.evaluate("seen.sparks > 0")
+    page.mouse.move(380, 300)
+    near(sample(32), 380)
+    page.mouse.up()
+    near(sample(350), 270)
+    assert not page.evaluate("eclipse.dark")
+    print("drag, reverse and release OK")
+
+
+if __name__ == "__main__":
+    with local_site() as host, sync_playwright() as pw:
+        url = sys.argv[1] if len(sys.argv) > 1 else host + "effects/eclipse/"
+        browser = pw.chromium.launch()
+        page = browser.new_page(viewport={"width": 800, "height": 600}, reduced_motion="no-preference")
+        page.add_init_script(OBSERVE)
+        page.clock.install()
+        page.goto(url)
+        page.wait_for_function("window.eclipse && seen.x !== null")
+        page.clock.pause_at(page.evaluate("Date.now() + 200"))
+        check(page)
+        browser.close()
