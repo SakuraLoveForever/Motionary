@@ -1,0 +1,48 @@
+{
+  "id": "eclipse",
+  "number": "001",
+  "name": "日食开关",
+  "english": "Eclipse Toggle",
+  "category": "开关",
+  "tags": [
+    "Canvas",
+    "月球",
+    "粒子",
+    "光影",
+    "深浅色"
+  ],
+  "description": "让月球滑过太阳，看日冕亮起，星尘绕着月影散开。",
+  "hint": "点击切换，也可以拖动月球或按左右方向键。",
+  "reference": "https://x.com/sergizal/status/2137166712927592644",
+  "creator": null,
+  "controls": [
+    {
+      "key": "particles",
+      "label": "粒子数量",
+      "min": 0,
+      "max": 3000,
+      "step": 100,
+      "value": 2000,
+      "unit": ""
+    },
+    {
+      "key": "speed",
+      "label": "速度",
+      "min": 0.5,
+      "max": 2,
+      "step": 0.1,
+      "value": 1,
+      "unit": "×"
+    },
+    {
+      "key": "glow",
+      "label": "光晕",
+      "min": 0,
+      "max": 2,
+      "step": 0.1,
+      "value": 1,
+      "unit": "×"
+    }
+  ],
+  "coverMs": 970
+}

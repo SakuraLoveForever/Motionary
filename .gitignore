@@ -1,0 +1,21 @@
+# Local settings and build/test artifacts
+.DS_Store
+Thumbs.db
+.env
+.env.*
+.vscode/
+.idea/
+node_modules/
+__pycache__/
+.venv/
+test-results/
+playwright-report/
+.cache/
+*.log
+
+# Keep working references and captures out of the published collection
+review/
+references/
+*.mp4
+*.mov
+*.webm

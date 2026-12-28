@@ -1,0 +1,137 @@
+"""Smoke test the static gallery and standalone effects in Chromium."""
+import argparse
+import json
+from contextlib import contextmanager
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+@contextmanager
+def local_site():
+    handler = partial(Handler, directory=str(ROOT))
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}/"
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def viewport_ok(page):
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), page.url
+
+
+def check_effects(browser, base, errors):
+    page = browser.new_page(viewport={"width": 390, "height": 844},
+                            has_touch=True, reduced_motion="reduce")
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    for meta_file in sorted(ROOT.glob("effects/*/meta.json")):
+        entry = json.loads(meta_file.read_text(encoding="utf-8"))
+        page.goto(base + "effects/" + entry["id"] + "/index.html")
+        page.wait_for_function("window.eclipse || window.effect")
+        viewport_ok(page)
+        for bound in ("min", "max", "value"):
+            values = {c["key"]: c[bound] for c in entry["controls"]}
+            page.evaluate("v => (window.eclipse || window.effect).setOptions(v)", values)
+        if entry["id"] == "eclipse":
+            assert page.evaluate("window.eclipse.dark")
+            page.touchscreen.tap(195, 422)
+            page.wait_for_function("!window.eclipse.dark")
+            page.keyboard.press("ArrowRight")
+            page.wait_for_function("window.eclipse.dark")
+        else:
+            page.evaluate("window.effect.play()")
+            page.touchscreen.tap(195, 422)
+        page.wait_for_timeout(100)
+        assert not errors, errors
+        print("entry OK", entry["id"])
+    page.close()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base", help="Test a deployed site instead of starting a local server")
+    opts = parser.parse_args()
+    with local_site() as local, sync_playwright() as pw:
+        base = opts.base.rstrip("/") + "/" if opts.base else local
+        assert urlsplit(base).scheme in {"http", "https"}
+        errors = []
+        browser = pw.chromium.launch()
+        check_effects(browser, base, errors)
+        check_gallery(browser, base, errors)
+        browser.close()
+        assert not errors, errors
+    print("Motionary smoke checks passed")
+
+
+
+def check_gallery(browser, base, errors):
+    page = browser.new_page(viewport={"width": 1440, "height": 960})
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("response", lambda r: errors.append(f"{r.status} {r.url}") if r.status >= 400 else None)
+    page.goto(base)
+    page.wait_for_selector(".card")
+    total = page.evaluate("window.MOTIONARY.length")
+    assert page.locator(".card").count() == total
+    viewport_ok(page)
+    page.locator(".search input").fill("ripple")
+    page.wait_for_function("document.querySelectorAll('.card').length === 1")
+    assert page.locator(".card").get_attribute("data-id") == "ripple"
+    page.locator(".search input").fill("")
+    page.locator(".card[data-id=foil] .save").click()
+    page.locator("[data-nav=favorites]").click()
+    page.wait_for_url("**/#favorites")
+    page.reload()
+    page.wait_for_selector(".card[data-id=foil]")
+    assert page.locator(".card").count() == 1
+    page.locator("[data-nav=library]").click()
+    page.locator(".card[data-id=eclipse] .cover").click()
+    page.wait_for_selector("#live-frame")
+    page.wait_for_function("document.querySelector('#live-frame').contentWindow.eclipse?.dark")
+    page.locator("#play").click()
+    page.wait_for_function("!document.querySelector('#live-frame').contentWindow.eclipse.dark")
+    slider = page.locator("input[type=range]").first
+    before = slider.input_value()
+    slider.press("End")
+    assert before != slider.input_value()
+    assert page.evaluate("document.querySelector('#live-frame').contentWindow.eclipse.options.particles") == 3000
+    page.locator("#reset").click()
+    assert before == slider.input_value()
+    for tab in page.get_by_role("tab").all():
+        path = ROOT / "effects" / "eclipse" / tab.get_attribute("data-file")
+        tab.click()
+        page.wait_for_function(
+            r"""expected => document.querySelector('#source-code')?.textContent
+                .replace(/\r/g, '').trim() === expected""",
+            arg=path.read_text(encoding="utf-8-sig").strip(),
+        )
+    assert page.get_by_role("tab").count() == 3
+    viewport_ok(page)
+    page.emulate_media(reduced_motion="reduce")
+    for width in (320, 390, 768):
+        page.set_viewport_size({"width": width, "height": 844})
+        for route in ("", "#effect/eclipse", "#effect/ripple", "#effect/foil", "#about"):
+            page.goto(base + route)
+            page.wait_for_selector("#live-frame" if "effect/" in route else "h1")
+            page.wait_for_timeout(150)
+            viewport_ok(page)
+    page.close()
+    print("gallery OK", total, "entries")
+
+
+if __name__ == "__main__":
+    main()
