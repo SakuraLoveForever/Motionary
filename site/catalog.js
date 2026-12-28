@@ -8,13 +8,14 @@ window.MOTIONARY = [
     "category": "开关",
     "tags": [
       "Canvas",
-      "月球",
+      "日食",
+      "黑洞",
       "粒子",
-      "光影",
+      "引力",
       "深浅色"
     ],
-    "description": "让月球滑过太阳，看日冕亮起，星尘绕着月影散开。",
-    "hint": "点击切换，也可以拖动月球或按左右方向键。",
+    "description": "月球沿中线滑动，光带和星尘会受惯性牵引。拖得越快，尾迹越长。",
+    "hint": "按住左右拖动，试试快速反向。也可点击或按方向键。",
     "reference": "https://x.com/sergizal/status/2137166712927592644",
     "creator": null,
     "controls": [
@@ -44,8 +45,17 @@ window.MOTIONARY = [
         "step": 0.1,
         "value": 1,
         "unit": "×"
+      },
+      {
+        "key": "stretch",
+        "label": "拉伸强度",
+        "min": 0,
+        "max": 2,
+        "step": 0.1,
+        "value": 1,
+        "unit": "×"
       }
     ],
-    "coverMs": 2450
+    "coverMs": 540
   }
 ];

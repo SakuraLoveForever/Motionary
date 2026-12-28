@@ -11,7 +11,7 @@
   const root = document.documentElement;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const TAU = 2 * Math.PI;
-  const options = { particles: 2000, speed: 1, glow: 1 };
+  const options = { particles: 2000, speed: 1, glow: 1, stretch: 1 };
   const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
   const mix = (a, b, t) => a + (b - a) * t;
   const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -112,176 +112,386 @@
   let viewportW, viewportH, left, upper, scale, dpr;
   const SUN_X = 530, Y = 300, R = 106, DAY_X = 270, DISTANCE = SUN_X - DAY_X;
   let position = 1, target = true, dragging = null, raf = 0, previous = 0;
-  let motion = null, lastN = -1;
-  // The original interaction pauses and pulls back before completing the slide.
-  // Positions are normalized to this scene's track; the curves contain no assets.
-  const normalizeX = keys => keys.map((value, index) => index % 2 ? (value - 274.4) / (542 - 274.4) : value);
-  const closeX = normalizeX([8,274.4,15,278,28,281,36,290,45,315,54,350,60,369,63,373,66,371,72,352,78,329,82,323,85,327,90,350,93,373,96,398,99,424,102,449,105,471,108,490,111,505,114,516,117,527,120,533,123,539,127,542,139,546,147,545,166,542]);
-  const openX = normalizeX([354,542,358,535,366,523,374,503,386,470,390,463,393,461,396,465,402,484,409,505,412,508,415,506,418,496,422,475,426,443,434,377,438,348,442,325,446,305,450,294,454,283,458,276,462,274,470,271,482,272,520,274.4]);
-  const closeY = [8,0,33,-1.5,63,-7.5,83,3.5,97,3,114,0];
-  const openY = [354,0,389,6.5,395,6.5,414,-4.5,425,-4.5,448,0];
-  function ramp(t, keys) {
-    if (t <= keys[0]) return keys[1];
-    for (let i = 2; i < keys.length; i += 2) {
-      if (t <= keys[i]) return mix(keys[i - 1], keys[i + 1], clamp((t - keys[i - 2]) / (keys[i] - keys[i - 2])));
-    }
-    return keys[keys.length - 1];
-  }
-  function frame(t, closing) {
-    const night = closing ? ramp(t, [89,0,96,.055,102,.26,108,.56,114,.78,120,.97,124,1])
-      : ramp(t, [410,1,420,.957,430,.80,442,.58,454,.37,466,.17,478,.035,491,0]);
-    const pulse = closing ? smooth(101,113,t) * (1-smooth(179,267,t))
-      : smooth(378,415,t) * (1-smooth(477,511,t));
-    return {t, closing, p: ramp(t, closing ? closeX : openX), y: ramp(t, closing ? closeY : openY), night,
-      pulse, age: closing ? Math.max(0,(t-101)/60) : Math.max(0,(t-378)/60)};
-  }
-  let state = frame(320, true);
-  // Invert just the completing portion. A release continues from the hand's
-  // exact position without replaying the click's initial hesitation.
-  function direct(p, closing) {
-    const inverse = (keys, from, to) => keys.filter((_, i) => keys[i - i % 2] >= from && keys[i - i % 2] <= to);
-    const keys = closing ? [8,0,...inverse(closeX,93,123),127,1]
-      : [354,1,...inverse(openX,418,458),466,0];
-    let t = keys[0];
-    for (let i = 2; i < keys.length; i += 2) {
-      const a = keys[i - 1], b = keys[i + 1];
-      if ((closing && p <= b) || (!closing && p >= b)) {
-        t = mix(keys[i - 2], keys[i], clamp((p-a)/(b-a)));break;
-      }
-      t = keys[i];
-    }
-    const value = frame(t, closing);value.p = p;value.y = 0;return value;
-  }
-  function setState(value) {state = value;position = value.p;}
+  let motion = null, lastN = -1, velocity = 0, pullVelocity = 0;
+  let echo = 0;
+  const state = {night: 1, pulse: 0, pull: 0, phase: 0};
 
-  const stars = [], particles = Array.from({length: 3000}, (_, i) => ({
-    a: random() * TAU, speed: .18 + random() ** 1.6 * 1.7, spin: .68 + random() * .75,
-    delay: random() * .22, size: .55 + random(), color: random(), alpha: .2 + random() * .8,
-    arm: i % 5
+  // The horizon follows the hand exactly. Its field has independent momentum.
+  function updateNight() {
+    const p = clamp(position);
+    const field = state.pulse * Math.sin(Math.PI * p) * .30;
+    state.night = clamp(smooth(.04, .95, p) + field);
+  }
+
+  // Positions use the same coordinate space as the switch. Only the field
+  // lags behind the pointer, so the physical hit target stays on the rail.
+  const cool = [93, 188, 255], warm = [255, 148, 63];
+  const stars = [];
+  const particles = Array.from({length: 3000}, () => ({
+    angle: random() * TAU, orbit: random(), depth: random(),
+    color: random(), size: .45 + random(), alpha: .22 + random() * .78,
   }));
-  function circle(x, y, r, fill) { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = fill; ctx.fill(); }
+  const fibers = Array.from({length: 72}, () => ({
+    layer: random() ** 1.7, angle: random() * TAU,
+    speed: .38 + random(), alpha: .04 + random() ** 2 * .32,
+  }));
+  function circle(x, y, r, fill) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
   function glow(x, y, r, col, alpha) {
     alpha *= options.glow;
     if (alpha < .001) return;
     const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, rgb(...col, alpha)); g.addColorStop(.23, rgb(...col, alpha * .68));
-    g.addColorStop(.6, rgb(...col, alpha * .19)); g.addColorStop(1, rgb(...col, 0));
+    g.addColorStop(0, rgb(...col, alpha));
+    g.addColorStop(.23, rgb(...col, alpha * .56));
+    g.addColorStop(.6, rgb(...col, alpha * .14));
+    g.addColorStop(1, rgb(...col, 0));
     circle(x, y, r, g);
   }
   function brush(col) {
-    const c = makeCanvas(60, 12), d = c.getContext('2d');
-    const g = d.createLinearGradient(0, 0, 60, 0);
-    g.addColorStop(0, rgb(...col, 0)); g.addColorStop(.76, rgb(...col, .75)); g.addColorStop(1, rgb(255, 255, 246, 1));
-    d.fillStyle = g; d.beginPath(); d.moveTo(0, 6); d.lineTo(56, 3.9); d.lineTo(60, 6); d.lineTo(56, 8.1); d.closePath(); d.fill();
+    const c = makeCanvas(48, 8), d = c.getContext('2d');
+    const g = d.createLinearGradient(0, 0, 48, 0);
+    g.addColorStop(0, rgb(...col, 0));
+    g.addColorStop(.7, rgb(...col, .72));
+    g.addColorStop(1, rgb(255, 255, 249, 1));
+    d.fillStyle = g;
+    d.beginPath();
+    d.moveTo(0, 4);
+    d.lineTo(46, 2.5);
+    d.lineTo(48, 4);
+    d.lineTo(46, 5.5);
+    d.closePath();
+    d.fill();
     return c;
   }
-  const brushes = [[255, 218, 140], [255, 158, 82], [104, 221, 237], [128, 175, 255], [191, 158, 255]].map(brush);
+  const brushes = [cool, [157, 152, 255], [181, 238, 255], warm, [255, 216, 158]].map(brush);
   function resize() {
-    viewportW = innerWidth; viewportH = innerHeight;
+    viewportW = innerWidth;
+    viewportH = innerHeight;
     scale = Math.min(viewportW / (viewportW < viewportH ? 640 : 800), viewportH / 520);
     dpr = Math.min(devicePixelRatio || 1, 2, Math.sqrt(2700000 / (viewportW * viewportH)));
-    canvas.width = Math.round(viewportW * dpr); canvas.height = Math.round(viewportH * dpr);
-    left = 400 - viewportW / scale / 2; upper = Y - viewportH / scale / 2;
-    backgroundScale = Math.min(scale * dpr, 1.2, Math.sqrt(880000 / ((viewportW / scale) * (viewportH / scale))));
+    canvas.width = Math.round(viewportW * dpr);
+    canvas.height = Math.round(viewportH * dpr);
+    // Work back from the backing store so fractional DPR never shifts the axis.
+    left = 400 - canvas.width / (2 * scale * dpr);
+    upper = Y - canvas.height / (2 * scale * dpr);
+    backgroundScale = Math.min(scale * dpr, 1.25, Math.sqrt(880000 / ((viewportW / scale) * (viewportH / scale))));
     backdrop.width = Math.ceil(viewportW / scale * backgroundScale);
-    backdrop.height = Math.ceil(viewportH / scale * backgroundScale);skyKey = '';
-    button.style.width = `${504 * scale}px`; button.style.height = `${240 * scale}px`;
+    backdrop.height = Math.ceil(viewportH / scale * backgroundScale);
+    skyKey = '';
+    button.style.width = `${504 * scale}px`;
+    button.style.height = `${240 * scale}px`;
     stars.length = 0;
-    for (let i = 0; i < 275; i++) stars.push({x: left + random() * viewportW / scale, y: upper + random() * viewportH / scale, r: .32 + random() ** 5 * 1.3, a: .2 + random() * .7});
+    for (let i = 0; i < 350; i++) {
+      stars.push({x: left + random() * viewportW / scale, y: upper + random() * viewportH / scale,
+        r: .32 + random() ** 6 * 1.28, a: .16 + random() * .7});
+    }
     wake();
   }
-  function drawScene() {
-    const p = clamp(position), {night, age} = state;
-    const pulse = reduced.matches ? 0 : state.pulse;
-    const mx = DAY_X + position * DISTANCE, my = Y + state.y;
-    const mw = viewportW / scale, mh = viewportH / scale;
-    const key = `${night.toFixed(3)}/${p.toFixed(3)}/${options.glow}`;
-    if (key !== skyKey) {
-    skyKey = key;ctx = back;
-    ctx.setTransform(backgroundScale, 0, 0, backgroundScale, -left * backgroundScale, -upper * backgroundScale);
-    ctx.fillStyle = rgb(mix(232, 10, night), mix(232, 15, night), mix(228, 24, night));
-    ctx.fillRect(left - 1, upper - 1, mw + 2, mh + 2);
-    glow(SUN_X + 65, Y - 35, 485, [255, 247, 221], (1 - night) * .68);
+  const track = new Path2D();
+  track.roundRect(148, 180, 504, 240, 120);
+  const well = new Path2D();
+  well.rect(-300, -300, 1400, 1200);
+  well.addPath(track);
 
+  function drawBackdrop(night) {
+    const key = [night.toFixed(3), options.glow].join('/');
+    if (key === skyKey) return;
+    skyKey = key;
+    ctx = back;
+    const s = backgroundScale;
+    ctx.setTransform(s, 0, 0, s, -left * s, -upper * s);
+    const dusk = 4 * night * (1 - night);
+    ctx.fillStyle = rgb(mix(232, 6, night) - dusk * 43,
+      mix(232, 10, night) - dusk * 29, mix(228, 19, night) - dusk * 2);
+    ctx.fillRect(left - 2, upper - 2, backdrop.width / s + 4, backdrop.height / s + 4);
+    glow(SUN_X + 65, Y, 485, [255, 247, 221], (1 - night) * .68);
+    glow(DAY_X, Y - 40, 420, [36, 70, 125], night * .26);
+    glow(SUN_X + 55, Y, 453, [255, 157, 96], dusk * .45);
+    ctx.save();
+    ctx.clip(track);
+    ctx.fillStyle = rgb(mix(218, 2, night), mix(219, 4, night), mix(218, 11, night));
+    ctx.fillRect(148, 180, 504, 240);
+    ctx.save();
+    ctx.translate(5, 9);
+    ctx.shadowColor = rgb(0, 0, 0, .55);
+    ctx.shadowBlur = 12 * s;
+    ctx.fillStyle = rgb(46, 49, 53, .3 * (1 - night));
+    ctx.fill(well, 'evenodd');
+    ctx.restore();
+    ctx.save();
+    ctx.translate(-5, -9);
+    ctx.shadowColor = rgb(255, 255, 250, .8 * (1 - night));
+    ctx.shadowBlur = 9 * s;
+    ctx.fillStyle = rgb(255, 255, 245, .6 * (1 - night));
+    ctx.fill(well, 'evenodd');
+    ctx.restore();
+    glow(SUN_X + 54, Y, 205, [255, 248, 228], .84 * (1 - night));
+    ctx.restore();
+    ctx.strokeStyle = rgb(166, 210, 255, night * .11);
+    ctx.lineWidth = 1;
+    ctx.stroke(track);
+    ctx = front;
+  }
+
+  // As the sphere approaches, draw out the sun's near limb and pinch its
+  // opposite edge. Both halves share the same centre line, even on reversal.
+  function drawSun(p, night, pull, pulse) {
+    const solar = 1 - smooth(.9, .998, p);
+    if (solar > 0) {
+      glow(SUN_X, Y, 210, [255, 182, 100], .56 * solar);
+      glow(SUN_X + 22, Y, 148, [255, 250, 208], .9 * solar * (1 - night));
+      const sun = ctx.createRadialGradient(SUN_X - 9, Y - 8, 1, SUN_X, Y, 101);
+      sun.addColorStop(0, rgb(255, mix(252, 201, night), mix(225, 111, night)));
+      sun.addColorStop(.77, rgb(255, mix(249, 148, night), mix(198, 58, night)));
+      sun.addColorStop(1, rgb(246, mix(215, 100, night), mix(128, 34, night)));
+      const force = pulse * smooth(0, .22, p) * (1 - smooth(.56, 1, p));
+      const reach = force * (22 * options.stretch + Math.abs(pull) * .52);
+      const squash = Math.min(.18, reach / 520);
+      ctx.save();
+      ctx.translate(SUN_X, Y);
+      ctx.scale(1, 1 - squash);
+      ctx.globalAlpha = solar;
+      ctx.beginPath();
+      ctx.moveTo(0, -101);
+      ctx.bezierCurveTo(-56, -101, -101 - reach * .48, -51, -101 - reach, 0);
+      ctx.bezierCurveTo(-101 - reach * .48, 51, -56, 101, 0, 101);
+      ctx.arc(0, 0, 101, Math.PI / 2, -Math.PI / 2, true);
+      ctx.closePath();
+      ctx.clip();
+      ctx.translate(-SUN_X, -Y);
+      ctx.fillStyle = sun;
+      ctx.fillRect(SUN_X - 101 - reach, Y - 101, 203 + reach, 202);
+      glow(SUN_X - 94 - reach, Y, 118, [255, 248, 185], force * .9);
+      ctx.restore();
+    }
+  }
+
+  // Radially deflect nearby stars, then shear the outer field in the
+  // direction of the trailing rim. Distant stars stay nearly stationary.
+  function drawStars(mx, night, pull) {
+    if (night < .01) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const s of stars) {
+      const x = s.x - mx, y = s.y - Y;
+      const d = Math.max(.1, Math.hypot(x, y));
+      const bend = night * R * R / (d * d + R * R);
+      const sx = mx + x * (1 + bend) + pull * bend * .85;
+      const sy = Y + y * (1 + bend);
+      if (Math.hypot(sx - clamp(sx, DAY_X, SUN_X), sy - Y) < 120) continue;
+      const a = night * s.a;
+      circle(sx, sy, s.r * (.7 + bend), rgb(171, 205, 248, a));
+      if (s.r > 1.26) {
+        glow(sx, sy, s.r * 8, [145, 192, 255], a * .31);
+        ctx.fillStyle = rgb(208, 229, 255, .36 * a);
+        ctx.fillRect(sx - 4, sy - .38, 8, .76);
+        ctx.fillRect(sx - .38, sy - 4, .76, 8);
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawDust(mx, phase, pulse, pull, night) {
+    if (!options.particles || pulse < .001) return;
+    const density = scale * dpr;
+    const speed = Math.min(1, Math.abs(pull) / 95);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < options.particles; i++) {
+      const q = particles[i];
+      // A continuous inward spiral, with faster angular motion near the core.
+      const u = (q.orbit + phase * (.13 + q.depth * .09)) % 1;
+      const radius = R + 6 + (1 - u) ** 2 * (410 + q.depth * 240);
+      const angle = q.angle + phase * .5 + u * u * 5.8;
+      const cs = Math.cos(angle), sn = Math.sin(angle);
+      const lag = pull * (.5 + q.depth) * (.55 + cs * Math.sign(pull) * .46);
+      const x = mx + cs * radius + lag, y = Y + sn * radius * (1 - .23 * speed);
+      if (x < left - 46 || x > 800 - left + 46 || y < upper - 46 || y > 600 - upper + 46) continue;
+      const vx = -sn - cs * (1 - u) * .8, vy = cs - sn * (1 - u) * .8;
+      const length = (3 + 12 * u + speed * 21) * q.size;
+      const norm = density / Math.hypot(vx, vy);
+      const ink = cs + .54 * (q.color - .5) > 0 ? (q.color > .56 ? 3 : 4) : Math.floor(q.color * 3);
+      ctx.globalAlpha = pulse * q.alpha * (.32 + speed * .35) * smooth(0, .22, u) * (1 - smooth(.88, 1, u));
+      ctx.setTransform(norm * vx, norm * vy, -norm * vy, norm * vx, (x - left) * density, (y - upper) * density);
+      ctx.drawImage(brushes[ink], -length, -3.3 * q.size, length, 6.6 * q.size);
+    }
+    ctx.restore();
+  }
+
+  // The near part of the disk passes in front of the silhouette. Light from
+  // its far side bends over the horizon. Layers have different response times.
+  function drawDisk(mx, phase, power, pull, frontHalf) {
+    if (power < .002) return;
+    const stretch = clamp(Math.abs(pull) / 105);
+    const radius = 202 + stretch * 35;
+    const tilt = -.127 + pull * .00042;
+    ctx.save();
+    ctx.translate(mx, Y);
+    ctx.globalCompositeOperation = 'lighter';
+    const color = ctx.createLinearGradient(-radius + pull, 0, radius + pull, 0);
+    color.addColorStop(0, '#4774ff');
+    color.addColorStop(.20, '#56b7ff');
+    color.addColorStop(.39, '#cef5ff');
+    color.addColorStop(.57, '#fff1dc');
+    color.addColorStop(.76, '#ffb25e');
+    color.addColorStop(1, '#f2541a');
+    ctx.strokeStyle = color;
+    const strength = Math.min(1.5, .27 + .73 * options.glow) * power;
+    function stroke(layer, phaseOffset, width, alpha, count) {
+      const span = radius * (.79 + .62 * layer);
+      const orbit = 21 + layer * 29;
+      ctx.beginPath();
+      for (let i = 0; i <= count; i++) {
+        const a = Math.PI * i / count;
+        const cos = Math.cos(a), sin = Math.sin(a);
+        const wave = Math.sin(phaseOffset + a * 5) * sin;
+        const lag = pull * (.24 + .81 * layer) * (1 - .67 * sin * sin);
+        const x = span * cos + lag + wave * 3;
+        // The projected far rim approaches the circular photon ring at x=0.
+        const lens = 1 / (1 + (x / (R * .99)) ** 4);
+        const rise = (R + 3 + 20 * layer - orbit) * lens;
+        const y = (frontHalf ? orbit : -orbit - rise) * sin + tilt * x + wave * (2 + layer * 3);
+        ctx.lineTo(x, y);
+      }
+      ctx.lineWidth = width;
+      ctx.globalAlpha = clamp(strength * alpha);
+      ctx.stroke();
+    }
+    for (const [width, alpha] of [[57,.026],[31,.05],[15,.09],[6,.17],[1.4,.84]]) {
+      stroke(.24, phase * 1.55, width, alpha, 86);
+    }
+    for (const f of fibers) {
+      stroke(f.layer, f.angle + phase * f.speed * 2.25, .48 + f.alpha * 1.6, f.alpha * (1 - .57 * f.layer), 72);
+    }
+    ctx.globalAlpha = Math.min(1, strength * .32);
+    const x = (pull < 0 ? -1 : 1) * radius * .91 + pull * .42;
+    glow(x, tilt * x, 46, x < 0 ? cool : warm, .38);
+    ctx.restore();
+  }
+
+  // A soft trailing edge stretches while the horizon and its centre stay put.
+  function drawWake(mx, pull, phase, pulse, night) {
+    const reach = Math.abs(pull);
+    if (reach < 1 || pulse < .001) return;
+    const sign = Math.sign(pull);
+    const tension = smooth(0, 70, reach) * pulse;
+    const tint = sign > 0 ? warm : cool;
+    ctx.save();
+    ctx.translate(mx, Y);
+    ctx.scale(sign, 1);
+    const gradient = ctx.createLinearGradient(0, 0, R + reach, 0);
+    gradient.addColorStop(0, 'rgba(5,7,18,0)');
+    gradient.addColorStop(.43, 'rgba(4,7,19,.94)');
+    gradient.addColorStop(.86, 'rgba(16,18,29,.73)');
+    gradient.addColorStop(1, 'rgba(29,25,40,0)');
+    ctx.globalAlpha = tension * (.43 + .57 * night);
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.moveTo(0, -R);
+    ctx.bezierCurveTo(88, -R, 85 + reach * .46, -38, R + reach, 0);
+    ctx.bezierCurveTo(85 + reach * .46, 38, 88, R, 0, R);
+    ctx.fill();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = rgb(...tint);
+    for (let i = 0; i < 22; i++) {
+      const u = i / 21;
+      const tail = reach * (.28 + u * .84);
+      const wobble = Math.sin(i * .73 + phase * 4) * u * 6;
+      ctx.lineWidth = i % 5 === 0 ? 2.1 : .85;
+      ctx.globalAlpha = tension * (.24 - .19 * u);
+      ctx.beginPath();
+      for (let k = 0; k <= 60; k++) {
+        const a = (k / 60 - .5) * Math.PI;
+        const c = Math.cos(a);
+        const x = (R + 2) * c + tail * c ** (2.15 + u);
+        const y = (R + 2) * Math.sin(a) + wobble * c;
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawScene() {
+    const mx = DAY_X + position * DISTANCE;
+    const {night, phase} = state;
+    const pulse = reduced.matches ? 0 : state.pulse;
+    const pull = reduced.matches ? 0 : 158 * Math.tanh(state.pull * options.stretch / 158);
+    const strength = clamp(.6 * night + pulse * .82);
+    const disk = (.32 * night + pulse * .60) * smooth(.06, .72, night);
+    drawBackdrop(night);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(backdrop, 0, 0, canvas.width, canvas.height);
+    ctx.setTransform(scale * dpr, 0, 0, scale * dpr, -left * scale * dpr, -upper * scale * dpr);
+    drawStars(mx, night, pull);
+    drawSun(clamp(position), night, pull, pulse);
+    glow(mx - 86, Y, 246, cool, (.11 + .23 * pulse) * night);
+    glow(mx + 100, Y, 236, warm, (.14 + .31 * pulse) * night);
+    drawDust(mx, phase, pulse, pull, night);
+    drawWake(mx, pull, phase, pulse, night);
+    drawDisk(mx, phase, disk, pull, false);
+    if (strength > .001) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(mx, Y, R - 2, mx, Y, R + 47);
+      const a = strength * options.glow;
+      g.addColorStop(0, rgb(209, 244, 255, .85 * a));
+      g.addColorStop(.05, rgb(255, 247, 233, a));
+      g.addColorStop(.10, rgb(224, 234, 255, .47 * a));
+      g.addColorStop(.26, rgb(139, 166, 226, .19 * a));
+      g.addColorStop(1, 'rgba(96,132,212,0)');
+      circle(mx, Y, R + 47, g);
+      ctx.restore();
+    }
+    glow(mx, Y + 8, 147, [12, 14, 19], .42 * (1 - night));
+    lunarSurface(position, night);
+    ctx.drawImage(globe, mx - R, Y - R, R * 2, R * 2);
+    if (strength > .001) {
+      ctx.save();
+      circle(mx, Y, R - .6, rgb(0, 2, 9, .74 * night));
+      const rim = ctx.createLinearGradient(mx - R, Y, mx + R, Y);
+      rim.addColorStop(0, '#79ceff');
+      rim.addColorStop(.46, '#e2f8ff');
+      rim.addColorStop(.68, '#fff9ea');
+      rim.addColorStop(1, '#ffa147');
+      ctx.beginPath();
+      ctx.arc(mx, Y, R, 0, TAU);
+      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = rim;
+      ctx.globalAlpha = strength;
+      ctx.stroke();
+      ctx.restore();
+    }
+    drawDisk(mx, phase, disk, pull, true);
     if (night > .01) {
-      ctx.save();ctx.globalAlpha = night;
-      for (const s of stars) {
-        ctx.fillStyle = rgb(178, 208, 241, s.a);circle(s.x, s.y, s.r, ctx.fillStyle);
-        if (s.r > 1.1) glow(s.x, s.y, s.r * 7, [174, 214, 255], s.a * .21);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const s of [-1, 1]) {
+        const angle = -.115 + .15 * Math.sin(phase * 2) * pulse;
+        const x = mx + s * Math.cos(angle) * R;
+        const y = Y + s * Math.sin(angle) * R;
+        const color = s < 0 ? cool : warm;
+        const power = (.18 + .69 * pulse + Math.max(0, pull * s / 230)) * night;
+        glow(x, y, 93, color, power * .57);
+        glow(x, y, 31, color, power * .78);
+        glow(x, y, 10, [255, 249, 235], power);
       }
       ctx.restore();
     }
-    const track = new Path2D();track.roundRect(150, 180, 504, 240, 120);
-    ctx.save();ctx.clip(track);
-    ctx.fillStyle = rgb(mix(218, 6, night), mix(219, 10, night), mix(218, 17, night));ctx.fillRect(150, 180, 504, 240);
-    const well = new Path2D();well.rect(-300, -300, 1400, 1200);well.addPath(track);
-    ctx.save();ctx.translate(5, 9);ctx.shadowColor = rgb(0, 0, 0, .55);ctx.shadowBlur = 12 * backgroundScale;
-    ctx.fillStyle = rgb(46, 49, 53, .3);ctx.fill(well, 'evenodd');ctx.restore();
-    ctx.save();ctx.translate(-5, -9);ctx.shadowColor = rgb(255, 255, 250, .8 * (1 - night));ctx.shadowBlur = 9 * backgroundScale;
-    ctx.fillStyle = rgb(255, 255, 245, .6 * (1 - night));ctx.fill(well, 'evenodd');ctx.restore();
-    glow(SUN_X + 54, Y, 205, [255, 248, 228], .84 * (1 - night));
-    ctx.restore();
-    const solar = 1 - smooth(.9, .998, p);
-    if (solar > 0) {
-      glow(SUN_X, Y, 210, [255, 210, 127], .55 * solar);
-      glow(SUN_X + 22, Y, 148, [255, 250, 208], .9 * solar * (1 - night));
-      const sun = ctx.createRadialGradient(SUN_X - 9, Y - 8, 1, SUN_X, Y, 101);
-      sun.addColorStop(0, rgb(255, mix(252, 189, night), mix(225, 103, night)));
-      sun.addColorStop(.77, rgb(255, mix(249, 164, night), mix(198, 69, night)));
-      sun.addColorStop(1, rgb(246, mix(215, 114, night), mix(128, 42, night)));
-      ctx.globalAlpha = solar;circle(SUN_X, Y, 101, sun);ctx.globalAlpha = 1;
+    if (night !== lastN) {
+      root.style.backgroundColor = rgb(mix(232, 6, night), mix(232, 10, night), mix(228, 19, night));
+      lastN = night;
     }
-    ctx = front;
-    }
-    ctx.setTransform(1, 0, 0, 1, 0, 0);ctx.drawImage(backdrop, 0, 0, canvas.width, canvas.height);
-    ctx.setTransform(scale * dpr, 0, 0, scale * dpr, -left * scale * dpr, -upper * scale * dpr);
-    glow(SUN_X + 80, Y + 10, 338, [255, 167, 85], pulse * .21 * (1 - age / 3));
-    drawParticles(age, pulse, mx, night);
-    const corona = smooth(.88, 1, p) * (.25 + pulse * .75);
-    if (corona > .005) {
-      glow(mx, my, 223, [146, 211, 244], corona * .25);
-      const g = ctx.createRadialGradient(mx, my, R - 2, mx, my, R + 24);
-      g.addColorStop(0, rgb(240, 249, 255, .7 * corona * options.glow));
-      g.addColorStop(.09, rgb(230, 244, 255, corona * options.glow));
-      g.addColorStop(.22, rgb(173, 217, 245, .24 * corona * options.glow));g.addColorStop(1, 'transparent');
-      circle(mx, my, R + 24, g);
-    }
-    glow(mx + 3, my + 11, 128, [12, 14, 19], .30 * (1 - night));
-    lunarSurface(position, night);
-    ctx.drawImage(globe, mx - R, my - R, R * 2, R * 2);
-    const diamond = (1 - smooth(.02, .105, Math.abs(1 - p))) * pulse;
-    if (diamond > .002) {
-      ctx.globalCompositeOperation = 'lighter';glow(mx + R - 3, my - 3, 112, [255, 186, 104], diamond * .54);
-      glow(mx + R - 3, my - 3, 26, [255, 251, 225], diamond * .9);ctx.globalCompositeOperation = 'source-over';
-    }
-    if (night !== lastN) {root.style.backgroundColor = rgb(mix(232, 10, night), mix(232, 15, night), mix(228, 24, night));lastN = night;}
-  }
-  function drawParticles(age, pulse, center, night) {
-    if (!options.particles || pulse < .001 || reduced.matches) return;
-    ctx.save();ctx.globalCompositeOperation = night > .6 ? 'lighter' : 'source-over';
-    const density = scale * dpr;
-    for (let i = 0; i < options.particles; i++) {
-      const q = particles[i], life = age - q.delay;
-      if (life < 0) continue;
-      const travel = state.closing ? life : 2.2 - life;
-      const radius = 109 + q.speed * (travel * 165 + travel * travel * 65);
-      if (radius < 108) continue;
-      const angle = q.a + q.arm * .16 - q.spin * (travel * 2.1 + Math.log(radius / 109));
-      const cs = Math.cos(angle), sn = Math.sin(angle);
-      const x = SUN_X + cs * radius, y = Y + sn * radius;
-      if (x < left - 30 || x > left + viewportW / scale + 30 || y < upper - 30 || y > upper + viewportH / scale + 30) continue;
-      const tangent = Math.atan2(-cs + sn * .31, sn + cs * .31);
-      const dx = Math.cos(tangent), dy = Math.sin(tangent);
-      const len = (10 + radius * .047) * q.size;
-      const ink = life < .47 ? (q.color > .53 ? 1 : 0) : 2 + Math.min(2, Math.floor(q.color * 3));
-      ctx.globalAlpha = pulse * q.alpha * smooth(0, .13, life) * .93;
-      ctx.setTransform(density * dx, density * dy, -density * dy, density * dx, (x - left) * density, (y - upper) * density);
-      ctx.drawImage(brushes[ink], -len, -3 * q.size, len, 6 * q.size);
-    }
-    ctx.restore();
   }
   function wake() {
-    if (!raf && !document.hidden) {previous = performance.now();raf = requestAnimationFrame(tick);}
+    if (!raf && !document.hidden) {
+      previous = performance.now();
+      raf = requestAnimationFrame(tick);
+    }
   }
   function emit(dark) {
     const changed = target !== Boolean(dark);
@@ -292,87 +502,150 @@
     if (changed) dispatchEvent(new CustomEvent('eclipsechange', {detail: {dark: target}}));
   }
   function settle(dark) {
-    motion = null;emit(dark);setState(dark ? frame(320,true) : frame(521,false));wake();
-  }
-  function play(closing, start, backwards = false) {
-    emit(backwards ? !closing : closing);
-    if (reduced.matches) {settle(target);return;}
-    const initial = frame(start,closing);
-    motion = {kind: 'curve', closing, offset: state.p-initial.p, lift: state.y-initial.y, elapsed: 0, t: start, end: backwards ? (closing ? 8 : 354) : (closing ? 293 : 521), direction: backwards ? -1.62 : 1};
+    motion = null;
+    position = +Boolean(dark);
+    velocity = 0;
+    state.pull = pullVelocity = state.pulse = echo = 0;
+    emit(dark);
+    updateNight();
     wake();
   }
-  function returnHome(dark) {
+  function attract(dark, speed = 0, charged = false) {
     emit(dark);
     if (reduced.matches) {settle(dark);return;}
-    motion = {kind: 'return', from: {...state}, elapsed: 0, dark};wake();
+    velocity = clamp(speed, -3.2, 3.2);
+    motion = {kind: charged ? 'charge' : 'spring', from: position, elapsed: 0, age: 0};
+    echo = .86;
+    state.pulse = Math.max(state.pulse, .44);
+    wake();
   }
   function choose(dark) {
     dark = Boolean(dark);
     if (dark === target) return;
-    if (reduced.matches) {settle(dark);return;}
-    if (motion?.kind === 'curve' && state.t < (state.closing ? 125 : 460)) {
-      play(state.closing,state.t,dark !== state.closing);
-    } else if (motion?.kind === 'return' || dragging?.moved) {
-      const start = direct(clamp(position),dark);
-      play(dark,start.t);
-    } else play(dark,dark ? 8 : 354);
+    const resting = !motion && !dragging && Math.abs(position - +target) < .001;
+    attract(dark, velocity, resting);
+  }
+  function advance(dt) {
+    if (dragging?.moved) {
+      // Sampled hand velocity relaxes while the pointer is stationary.
+      dragging.speed *= Math.exp(-11 * dt);
+    } else if (motion && !dragging) {
+      motion.elapsed += dt;
+      motion.age += dt;
+      if (motion.kind === 'charge') {
+        const direction = +target - motion.from;
+        const u = motion.elapsed;
+        const old = position;
+        if (u < .16) {
+          position = motion.from + direction * .095 * smooth(0, .16, u);
+        } else if (u < .29) {
+          position = motion.from + direction * mix(.095, .032, smooth(.16, .29, u));
+        } else {
+          position = motion.from + direction * .032;
+          velocity = direction * .22;
+          motion.kind = 'spring';
+          motion.elapsed = 0;
+        }
+        if (motion.kind === 'charge') velocity = (position - old) / Math.max(dt, .0001);
+      } else {
+        // Small substeps keep the rebound stable on slow frames and fast settings.
+        velocity += ((+target - position) * 240 - velocity * 25) * dt;
+        position += velocity * dt;
+        position = clamp(position, -.035, 1.035);
+        if ((Math.abs(position - +target) < .00012 && Math.abs(velocity) < .002) || motion.age > 1.65) {
+          position = +target;
+          velocity = 0;
+          motion = null;
+        }
+      }
+    }
+    const holding = Boolean(dragging?.moved);
+    if (holding) echo = .86;
+    else echo = Math.max(0, echo - dt * .58);
+    const activePulse = motion?.kind === 'charge' ? .48 : motion ? .86 : echo;
+    const pulseGoal = holding ? .82 : activePulse;
+    state.pulse += (pulseGoal - state.pulse) * (1 - Math.exp(-9 * dt));
+    const speed = holding ? dragging.speed : velocity * DISTANCE;
+    const bias = holding ? dragging.bias : 0;
+    const pullGoal = clamp(bias - speed * .075, -112, 112);
+    pullVelocity += ((pullGoal - state.pull) * 250 - pullVelocity * 21) * dt;
+    state.pull += pullVelocity * dt;
+    if (state.pulse > .001 || holding) state.phase += dt * (.65 + .6 * Math.min(1, Math.abs(state.pull) / 100));
+    updateNight();
   }
   function tick(now) {
     raf = 0;
-    const dt = Math.min(.15, Math.max(0,(now-previous)/1000)) * options.speed;
+    const dt = Math.min(.12, Math.max(0, (now - previous) / 1000)) * options.speed;
     previous = now;
-    if (motion && !dragging) {
-      if (motion.kind === 'curve') {
-        motion.t += dt * 60 * motion.direction;
-        motion.elapsed += dt;
-        if ((motion.t-motion.end)*motion.direction >= 0) {
-          settle(target);
-        } else {
-          const next = frame(motion.t,motion.closing), continuity = 1-smooth(0,.16,motion.elapsed);
-          next.p += motion.offset*continuity;next.y += motion.lift*continuity;setState(next);
-        }
-      } else {
-        motion.elapsed += dt;
-        const u = clamp(motion.elapsed/.28), eased = 1-(1-u)**3;
-        const value = direct(mix(motion.from.p,+motion.dark,eased),!motion.dark);
-        value.y = mix(motion.from.y,0,eased);
-        value.night = mix(motion.from.night,+motion.dark,eased);
-        value.pulse = motion.from.pulse*(1-eased);
-        setState(value);
-        if (u >= 1) settle(motion.dark);
-      }
+    if (reduced.matches) {
+      if (!dragging?.moved) position = +target;
+      state.pull = state.pulse = 0;
+      updateNight();
+    } else {
+      const steps = Math.max(1, Math.ceil(dt * 180));
+      for (let i = 0; i < steps; i++) advance(dt / steps);
+    }
+    const active = !reduced.matches && (motion || dragging?.moved || echo > 0 || state.pulse > .001 || Math.abs(state.pull) > .02 || Math.abs(pullVelocity) > .03);
+    if (!active) {
+      state.pulse = state.pull = pullVelocity = 0;
+      updateNight();
     }
     drawScene();
-    if (motion && !dragging && !document.hidden && !raf) raf = requestAnimationFrame(tick);
+    if (active && !document.hidden && !raf) raf = requestAnimationFrame(tick);
   }
   button.addEventListener('pointerdown', event => {
     if (dragging || event.button !== 0) return;
     button.setPointerCapture(event.pointerId);
-    dragging = {id: event.pointerId, x: event.clientX, p: position, origin: target, moved: false,
-      closing: motion?.kind === 'curve' && state.t < (state.closing ? 126 : 461) ? state.closing : !target};
+    dragging = {id: event.pointerId, x: event.clientX, p: position, origin: target,
+      lastX: event.clientX, lastAt: performance.now(), speed: 0, bias: 0, moved: false};
   });
   button.addEventListener('pointermove', event => {
     if (!dragging || dragging.id !== event.pointerId) return;
-    const distance = event.clientX-dragging.x;
-    if (!dragging.moved && Math.abs(distance)<4) return;
-    dragging.moved = true;motion = null;root.classList.add('dragging');
-    const p = clamp(dragging.p+distance/(DISTANCE*scale));
-    setState(reduced.matches ? frame(p>.5 ? 320 : 521,p>.5) : direct(p,dragging.closing));
+    const distance = event.clientX - dragging.x;
+    if (!dragging.moved && Math.abs(distance) < 4) return;
+    dragging.moved = true;
+    motion = null;
+    velocity = 0;
+    root.classList.add('dragging');
+    const now = performance.now();
+    const dx = (event.clientX - dragging.lastX) / scale;
+    const seconds = Math.max(.012, (now - dragging.lastAt) / 1000);
+    const handSpeed = clamp(dx / seconds, -1800, 1800);
+    dragging.speed = mix(dragging.speed, handSpeed, .68);
+    if (Math.abs(dx) > .1) {
+      dragging.bias = -Math.sign(dx) * (25 + Math.min(17, Math.abs(distance / scale) * .065));
+      // Give the field a visible response on the first actual movement.
+      state.pull = mix(state.pull, clamp(dragging.bias - dragging.speed * .045, -106, 106), .32);
+    }
+    dragging.lastX = event.clientX;
+    dragging.lastAt = now;
+    position = clamp(dragging.p + distance / (DISTANCE * scale));
+    if (reduced.matches) {
+      position = position > .5 ? 1 : 0;
+      state.pulse = state.pull = 0;
+    } else {
+      echo = .86;
+      state.pulse = Math.max(state.pulse, .62);
+    }
+    updateNight();
     wake();
   });
   function release(event, cancelled = false) {
     if (!dragging || dragging.id !== event.pointerId) return;
-    const drag = dragging;dragging = null;root.classList.remove('dragging');
-    if (!drag.moved) {if (!cancelled) choose(!target);wake();return;}
-    const dark = cancelled ? drag.origin : position>.5;
-    if (reduced.matches) {settle(dark);return;}
-    if (cancelled || dark === drag.origin) {returnHome(dark);return;}
-    const next = direct(clamp(position),dark);
-    play(dark,next.t);
+    const drag = dragging;
+    dragging = null;
+    root.classList.remove('dragging');
+    if (!drag.moved) {
+      if (!cancelled) choose(!target);
+      wake();
+      return;
+    }
+    const dark = cancelled ? drag.origin : position > .5;
+    attract(dark, cancelled ? 0 : drag.speed / DISTANCE);
   }
   button.addEventListener('pointerup', event => release(event));
-  button.addEventListener('pointercancel', event => release(event,true));
-  button.addEventListener('lostpointercapture', event => release(event,true));
+  button.addEventListener('pointercancel', event => release(event, true));
+  button.addEventListener('lostpointercapture', event => release(event, true));
   button.addEventListener('click', event => {if (event.detail === 0 && !dragging) choose(!target);});
   button.addEventListener('keydown', event => {if (event.repeat && (event.key === ' ' || event.key === 'Enter')) event.preventDefault();});
   addEventListener('keydown', event => {
@@ -381,7 +654,7 @@
     else if ((event.key === ' ' || event.key === 'Enter') && event.target !== button) {event.preventDefault();choose(!target);}
   });
   reduced.addEventListener('change', () => {if (reduced.matches) settle(target);else wake();});
-  addEventListener('resize',resize);
+  addEventListener('resize', resize);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {cancelAnimationFrame(raf);raf = 0;} else wake();
   });
@@ -389,7 +662,7 @@
     toggle() {choose(!target);},
     setOptions(values = {}) {
       if (!values || typeof values !== 'object') return;
-      for (const [key, min, max] of [['particles', 0, 3000], ['speed', .5, 2], ['glow', 0, 2]]) {
+      for (const [key, min, max] of [['particles', 0, 3000], ['speed', .5, 2], ['glow', 0, 2], ['stretch', 0, 2]]) {
         if (typeof values[key] === 'number' && Number.isFinite(values[key])) options[key] = clamp(values[key], min, max);
       }
       options.particles = Math.round(options.particles);

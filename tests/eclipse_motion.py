@@ -9,18 +9,20 @@ from smoke import local_site
 OBSERVE = """
 const proto = CanvasRenderingContext2D.prototype;
 const draw = proto.drawImage;
-window.seen = {x: null, sparks: 0, frames: 0};
+window.seen = {x: null, sparks: 0, frames: 0, drift: 0, trail: 0};
 proto.drawImage = function (image, ...args) {
   if (this.canvas.isConnected && args.length === 4) {
     const [x, y, w, h] = args;
     if (w >= 200 && w <= 220 && h === w) {
       const center = new DOMPoint(x + w / 2, y + h / 2).matrixTransform(this.getTransform());
       seen.x = Math.round(center.x);
+      seen.drift = Math.max(seen.drift, Math.abs(center.y - this.canvas.height / 2));
       seen.frames++;
     } else if (h < 20) {
       seen.sparks++;
+      seen.trail = Math.max(seen.trail, w);
     } else if (w >= 800) {
-      seen.sparks = 0;
+      seen.sparks = seen.trail = 0;
     }
   }
   return draw.call(this, image, ...args);
@@ -39,26 +41,34 @@ def check(page):
     def drag(start, end):
         page.mouse.move(start, 300)
         page.mouse.down()
-        page.mouse.move(end, 300, steps=4)
+        page.mouse.move(end, 386, steps=4)
         near(sample(32), end)
 
     near(sample(32), 530)
     page.mouse.click(530, 300)
-    opening = [sample(656), sample(304), sample(512), sample(1456)]
+    opening = [sample(160), sample(128), sample(240), sample(1904)]
     print("opening", opening)
-    assert 438 < opening[0] < 472 and opening[1] - opening[0] > 30
+    assert 492 < opening[0] < 515 and opening[1] - opening[0] > 10
     assert opening[2] < 360
     near(opening[3], 270)
 
     page.keyboard.press("ArrowRight")
-    closing = [sample(880), sample(320), sample(720), sample(2960)]
+    closing = [sample(160), sample(128), sample(240), sample(1904)]
     print("closing", closing)
-    assert 345 < closing[0] < 383 and closing[0] - closing[1] > 30
-    assert closing[2] > 518
+    assert 285 < closing[0] < 309 and closing[0] - closing[1] > 10
+    assert closing[2] > 490
     near(closing[3], 530)
 
     drag(530, 439)
     assert page.evaluate("seen.sparks > 0"), "No particle response while dragging"
+    moving = page.evaluate("seen.trail")
+    near(sample(560), 439)
+    held = page.evaluate("seen.trail")
+    assert moving > held + 3, (moving, held)
+    page.evaluate("eclipse.setOptions({stretch: 0})")
+    near(sample(48), 439)
+    assert held > page.evaluate("seen.trail") + 2
+    page.evaluate("eclipse.setOptions({stretch: 1})")
     page.mouse.up()
     assert 439 < sample(80) < 530
     near(sample(240), 530)
@@ -71,12 +81,18 @@ def check(page):
     assert not page.evaluate("eclipse.dark")
     drag(270, 490)
     assert page.evaluate("seen.sparks > 0")
-    page.mouse.move(380, 300)
+    page.mouse.move(380, 145)
     near(sample(32), 380)
     page.mouse.up()
     near(sample(350), 270)
     assert not page.evaluate("eclipse.dark")
-    print("drag, reverse and release OK")
+    sample(2400)
+    frames = page.evaluate("seen.frames")
+    sample(500)
+    assert frames == page.evaluate("seen.frames"), "Idle redraw"
+    drift = page.evaluate("seen.drift")
+    assert drift < 0.01, drift
+    print("drag, stretch, reverse, release and idle OK; vertical drift", drift)
 
 
 if __name__ == "__main__":
