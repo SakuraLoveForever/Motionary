@@ -5,10 +5,10 @@
 [打开动效词典 ↗](https://sakuraloveforever.github.io/Motionary/)　·　[添加词条](docs/CONTRIBUTING.md)　·　[设计规范](docs/DESIGN.md)　·　[MIT](LICENSE)
 
 <!-- catalog:start -->
-| [001 · 日食开关](effects/eclipse/) | [002 · 文字涟漪](effects/ripple/) | [003 · 全息卡片](effects/foil/) |
-| :---: | :---: | :---: |
-| [![日食开关](effects/eclipse/cover.webp)](https://sakuraloveforever.github.io/Motionary/effects/eclipse/) | [![文字涟漪](effects/ripple/cover.webp)](https://sakuraloveforever.github.io/Motionary/effects/ripple/) | [![全息卡片](effects/foil/cover.webp)](https://sakuraloveforever.github.io/Motionary/effects/foil/) |
-| Eclipse Toggle | Type Ripple | Prismatic Foil |
+| [001 · 日食开关](effects/eclipse/) |
+| :---: |
+| [![日食开关](effects/eclipse/cover.webp)](https://sakuraloveforever.github.io/Motionary/effects/eclipse/) |
+| Eclipse Toggle |
 <!-- catalog:end -->
 
 ## 带走一个效果

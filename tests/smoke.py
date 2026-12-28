@@ -85,18 +85,24 @@ def check_gallery(browser, base, errors):
     page.on("response", lambda r: errors.append(f"{r.status} {r.url}") if r.status >= 400 else None)
     page.goto(base)
     page.wait_for_selector(".card")
-    total = page.evaluate("window.MOTIONARY.length")
+    ids = page.evaluate("window.MOTIONARY.map(e => e.id)")
+    assert sorted(ids) == sorted(p.parent.name for p in ROOT.glob("effects/*/meta.json"))
+    total = len(ids)
     assert page.locator(".card").count() == total
     viewport_ok(page)
-    page.locator(".search input").fill("ripple")
+    search = page.locator(".search input")
+    search.fill("no-match-12345")
+    page.wait_for_selector(".empty")
+    assert not page.locator(".card").count()
+    search.fill("Eclipse Toggle")
     page.wait_for_function("document.querySelectorAll('.card').length === 1")
-    assert page.locator(".card").get_attribute("data-id") == "ripple"
+    assert page.locator(".card").get_attribute("data-id") == "eclipse"
     page.locator(".search input").fill("")
-    page.locator(".card[data-id=foil] .save").click()
+    page.locator(".card[data-id=eclipse] .save").click()
     page.locator("[data-nav=favorites]").click()
     page.wait_for_url("**/#favorites")
     page.reload()
-    page.wait_for_selector(".card[data-id=foil]")
+    page.wait_for_selector(".card[data-id=eclipse]")
     assert page.locator(".card").count() == 1
     page.locator("[data-nav=library]").click()
     page.locator(".card[data-id=eclipse] .cover").click()
@@ -124,7 +130,7 @@ def check_gallery(browser, base, errors):
     page.emulate_media(reduced_motion="reduce")
     for width in (320, 390, 768):
         page.set_viewport_size({"width": width, "height": 844})
-        for route in ("", "#effect/eclipse", "#effect/ripple", "#effect/foil", "#about"):
+        for route in ("", *(f"#effect/{entry_id}" for entry_id in ids), "#about"):
             page.goto(base + route)
             page.wait_for_selector("#live-frame" if "effect/" in route else "h1")
             page.wait_for_timeout(150)
