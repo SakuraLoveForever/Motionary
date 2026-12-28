@@ -1,8 +1,8 @@
 # 001 · 日食开关
 
-[在线调参](https://sakuraloveforever.github.io/Motionary/#effect/eclipse)　·　[独立体验](https://sakuraloveforever.github.io/Motionary/effects/eclipse/)
+[▶ 高清视频](https://sakuraloveforever.github.io/Motionary/effects/eclipse/preview.mp4)　·　[在线调参](https://sakuraloveforever.github.io/Motionary/#effect/eclipse)　·　[独立体验](https://sakuraloveforever.github.io/Motionary/effects/eclipse/)
 
-![日食开关](cover.webp)
+[![日食开关拖拽与日夜切换演示](preview.webp)](https://sakuraloveforever.github.io/Motionary/effects/eclipse/preview.mp4)
 
 按住黑洞慢慢向左拖，然后快速反向。球心跟着指针水平移动，光带与星尘稍晚跟上，停住时仍能看到星尘向内旋转。松手时越过中点会切换模式，未过中点则弹回原位。
 

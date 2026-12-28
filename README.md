@@ -4,11 +4,16 @@
 
 [打开动效词典 ↗](https://sakuraloveforever.github.io/Motionary/)　·　[添加词条](docs/CONTRIBUTING.md)　·　[设计规范](docs/DESIGN.md)　·　[MIT](LICENSE)
 
+## 动效预览
+
+点击动图播放高清短片，或选择「在线体验」亲手操作。
+
 <!-- catalog:start -->
 | [001 · 日食开关](effects/eclipse/) |
 | :---: |
-| [![日食开关](effects/eclipse/cover.webp)](https://sakuraloveforever.github.io/Motionary/effects/eclipse/) |
+| [![日食开关演示](effects/eclipse/preview.webp)](https://sakuraloveforever.github.io/Motionary/effects/eclipse/preview.mp4) |
 | Eclipse Toggle |
+| [▶ 高清视频](https://sakuraloveforever.github.io/Motionary/effects/eclipse/preview.mp4) · [在线体验](https://sakuraloveforever.github.io/Motionary/#effect/eclipse) |
 <!-- catalog:end -->
 
 ## 带走一个效果
@@ -31,7 +36,7 @@
 python -m http.server 8000 --bind 127.0.0.1
 ```
 
-编辑词条的 `meta.json` 后运行下面两条命令，更新网站索引和此处的预览表，再检查所有词条是否完整。
+新增词条时，先[录制演示](docs/CONTRIBUTING.md#录制演示)，再运行下面两条命令更新网站索引和 README，检查所有词条是否完整。
 
 ```sh
 node scripts/catalog.mjs
@@ -42,4 +47,4 @@ node scripts/catalog.mjs --check
 
 本仓库自行编写的代码使用 [MIT 许可证](LICENSE)。转载或集成时请保留许可声明。
 
-[日食开关的灵感链接](https://x.com/sergizal/status/2137166712927592644) 记录了看到效果的地方，原始创作者尚未确认。月面、光照和粒子在网页中生成。仓库中的封面来自本项目的运行画面。外部参考作品的权利归各自权利人所有，不在本项目的许可范围内。
+[日食开关的灵感链接](https://x.com/sergizal/status/2137166712927592644) 记录了看到效果的地方，原始创作者尚未确认。月面、光照和粒子在网页中生成。封面、动图和视频均录自本项目的运行画面。外部参考作品的权利归各自权利人所有，不在本项目的许可范围内。

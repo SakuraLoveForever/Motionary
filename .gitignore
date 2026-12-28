@@ -17,5 +17,6 @@ playwright-report/
 review/
 references/
 *.mp4
+!/effects/*/preview.mp4
 *.mov
 *.webm
