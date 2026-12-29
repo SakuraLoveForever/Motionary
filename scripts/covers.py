@@ -16,7 +16,8 @@ def capture(browser, directory, delay):
                             device_scale_factor=1, reduced_motion="no-preference")
     try:
         page.clock.install()
-        page.goto((directory / "index.html").resolve().as_uri())
+        url = (directory / "index.html").resolve().as_uri()
+        page.goto(url + ("#day" if directory.name == "sunflower" else ""))
         page.wait_for_function("Boolean(window.effect || window.eclipse)")
         page.evaluate("document.fonts.ready")
         page.clock.pause_at(page.evaluate("Date.now() + 150"))

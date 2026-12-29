@@ -116,5 +116,64 @@ window.MOTIONARY = [
       }
     ],
     "coverMs": 1280
+  },
+  {
+    "id": "sunflower",
+    "number": "003",
+    "name": "向日葵开关",
+    "english": "Sunflower Toggle",
+    "category": "开关",
+    "tags": [
+      "Canvas",
+      "向日葵",
+      "花瓣",
+      "花粉",
+      "萤火",
+      "粒子",
+      "深浅色"
+    ],
+    "description": "入夜时，花瓣翻转着飞向四周，花盘停在左侧。切回白天，光点沿螺旋靠近，金色花瓣依次展开。",
+    "hint": "点击或左右拖动向日葵。也可用方向键切换昼夜。",
+    "reference": "https://x.com/rohangotwal/status/2137448847026929912",
+    "creator": null,
+    "controls": [
+      {
+        "key": "speed",
+        "label": "切换速度",
+        "min": 0.5,
+        "max": 2,
+        "step": 0.1,
+        "value": 1,
+        "unit": "×"
+      },
+      {
+        "key": "scatter",
+        "label": "飞散距离",
+        "min": 0.5,
+        "max": 1.6,
+        "step": 0.1,
+        "value": 1,
+        "unit": "×"
+      },
+      {
+        "key": "lights",
+        "label": "光点密度",
+        "min": 0,
+        "max": 200,
+        "step": 10,
+        "value": 100,
+        "unit": "%"
+      },
+      {
+        "key": "glow",
+        "label": "光晕",
+        "min": 0,
+        "max": 2,
+        "step": 0.1,
+        "value": 1,
+        "unit": "×"
+      }
+    ],
+    "coverMs": 640
   }
 ];

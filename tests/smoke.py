@@ -53,7 +53,7 @@ def check_effects(browser, base, errors):
             page.wait_for_function("!window.eclipse.dark")
             page.keyboard.press("ArrowRight")
             page.wait_for_function("window.eclipse.dark")
-        elif entry["id"] == "lotus":
+        elif entry["id"] in {"lotus", "sunflower"}:
             switch = page.get_by_role("switch")
             assert page.evaluate("window.effect.dark")
             assert switch.get_attribute("aria-checked") == "true"
@@ -69,6 +69,11 @@ def check_effects(browser, base, errors):
             page.wait_for_function("!window.effect.dark")
             page.evaluate("window.effect.play()")
             page.wait_for_function("window.effect.dark")
+            if entry["id"] == "sunflower":
+                page.goto(base + "effects/sunflower/#day")
+                page.wait_for_function("window.effect && !window.effect.dark")
+                assert page.get_by_role("switch").get_attribute("aria-checked") == "false"
+                assert page.locator("html").get_attribute("data-theme") == "light"
         else:
             page.evaluate("window.effect.play()")
             page.touchscreen.tap(195, 422)
@@ -142,38 +147,8 @@ def check_gallery(browser, base, errors):
             arg=path.read_text(encoding="utf-8-sig").strip(),
         )
     assert page.get_by_role("tab").count() == 3
-    page.goto(base + "#effect/lotus")
-    page.wait_for_function("document.querySelector('#live-frame')?.contentWindow.effect?.dark")
-    page.locator("#play").click()
-    page.wait_for_function("!document.querySelector('#live-frame').contentWindow.effect.dark")
-    lotus = json.loads((ROOT / "effects/lotus/meta.json").read_text(encoding="utf-8"))
-    assert page.locator("input[type=range]").count() == 4
-    page.evaluate("""() => {
-        const frame = document.querySelector('#live-frame').contentWindow;
-        const setOptions = frame.effect.setOptions.bind(frame.effect);
-        frame.lastOptions = null;
-        frame.effect.setOptions = patch => { frame.lastOptions = {...patch}; setOptions(patch); };
-    }""")
-    for slider, control in zip(page.locator("input[type=range]").all(), lotus["controls"]):
-        slider.press("End")
-        assert float(slider.input_value()) == control["max"]
-        assert page.evaluate(
-            "key => document.querySelector('#live-frame').contentWindow.lastOptions[key]",
-            control["key"],
-        ) == control["max"]
-    page.locator("#reset").click()
-    assert page.evaluate("document.querySelector('#live-frame').contentWindow.lastOptions") == {
-        c["key"]: c["value"] for c in lotus["controls"]
-    }
-    for tab in page.get_by_role("tab").all():
-        path = ROOT / "effects" / "lotus" / tab.get_attribute("data-file")
-        tab.click()
-        page.wait_for_function(
-            r"""expected => document.querySelector('#source-code')?.textContent
-                .replace(/\r/g, '').trim() === expected""",
-            arg=path.read_text(encoding="utf-8-sig").strip(),
-        )
-    assert page.get_by_role("tab").count() == 3
+    for entry_id in ("lotus", "sunflower"):
+        check_configurable_entry(page, base, entry_id)
     viewport_ok(page)
     page.emulate_media(reduced_motion="reduce")
     for width in (320, 390, 768):
@@ -185,6 +160,42 @@ def check_gallery(browser, base, errors):
             viewport_ok(page)
     page.close()
     print("gallery OK", total, "entries")
+
+
+def check_configurable_entry(page, base, entry_id):
+    page.goto(base + "#effect/" + entry_id)
+    page.wait_for_function("document.querySelector('#live-frame')?.contentWindow.effect?.dark")
+    page.locator("#play").click()
+    page.wait_for_function("!document.querySelector('#live-frame').contentWindow.effect.dark")
+    entry = json.loads((ROOT / "effects" / entry_id / "meta.json").read_text(encoding="utf-8"))
+    assert page.locator("input[type=range]").count() == 4
+    page.evaluate("""() => {
+        const frame = document.querySelector('#live-frame').contentWindow;
+        const setOptions = frame.effect.setOptions.bind(frame.effect);
+        frame.lastOptions = null;
+        frame.effect.setOptions = patch => { frame.lastOptions = {...patch}; setOptions(patch); };
+    }""")
+    for slider, control in zip(page.locator("input[type=range]").all(), entry["controls"]):
+        slider.press("End")
+        assert float(slider.input_value()) == control["max"]
+        assert page.evaluate(
+            "key => document.querySelector('#live-frame').contentWindow.lastOptions[key]",
+            control["key"],
+        ) == control["max"]
+    page.locator("#reset").click()
+    assert page.evaluate("document.querySelector('#live-frame').contentWindow.lastOptions") == {
+        c["key"]: c["value"] for c in entry["controls"]
+    }
+    for tab in page.get_by_role("tab").all():
+        path = ROOT / "effects" / entry_id / tab.get_attribute("data-file")
+        tab.click()
+        page.wait_for_function(
+            r"""expected => document.querySelector('#source-code')?.textContent
+                .replace(/\r/g, '').trim() === expected""",
+            arg=path.read_text(encoding="utf-8-sig").strip(),
+        )
+    assert page.get_by_role("tab").count() == 3
+    viewport_ok(page)
 
 
 if __name__ == "__main__":
