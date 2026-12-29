@@ -1,4 +1,4 @@
-/* Procedural moon, orbit and stardust. All surface data is generated here. */
+/* Eclipse. All celestial bodies, relief, light and particles are generated here. */
 (() => {
   'use strict';
   const canvas = document.querySelector('canvas');
@@ -19,122 +19,172 @@
   let seed = 748291;
   const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
   const makeCanvas = (w, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-  const W = 1024, H = 512;
-  const heights = new Float32Array(W * H), albedo = new Float32Array(W * H);
-  const bumpX = new Float32Array(W * H), bumpY = new Float32Array(W * H);
-  const noiseFields = [16, 32, 64, 128, 256].map(size => ({ size, values: Float32Array.from({ length: size * size }, random) }));
-  function noise(u, v, field) {
-    const {size, values} = field;
-    const x = u * size, y = v * size;
-    const ix = Math.floor(x), iy = Math.floor(y);
-    const tx = smooth(0, 1, x - ix), ty = smooth(0, 1, y - iy);
-    const at = (a, b) => values[((b % size + size) % size) * size + ((a % size + size) % size)];
-    return mix(mix(at(ix, iy), at(ix + 1, iy), tx), mix(at(ix, iy + 1), at(ix + 1, iy + 1), tx), ty);
-  }
-  // Low frequency maria, fine regolith and impact relief use independent seeds.
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const i = y * W + x, u = x / W, v = y / H;
-      let value = 0, sum = 0;
-      noiseFields.forEach((field, octave) => { const a = 1 / (1 << octave); value += a * noise(u, v, field); sum += a; });
-      const maria = smooth(.48, .7, noise(u + .21, v + .18, noiseFields[0]));
-      heights[i] = (value / sum - .5) * .037;
-      albedo[i] = .56 + value * .32 - maria * .26 + (random() - .5) * .055;
+  const {sin,cos,sqrt,exp,abs,min,max,floor,pow}=Math;
+  const bell=x=>exp(-x*x);
+  const ease=x=>x*x*(3-2*x);
+  const W=1024, H=W/2, SIZE=404;
+  const globe=makeCanvas(SIZE),gc=globe.getContext('2d');
+  const image=gc.createImageData(SIZE,SIZE);
+  const terrain=new Float32Array(W*H), east=new Float32Array(W*H), north=new Float32Array(W*H);
+
+  // Periodic noise in longitude keeps the rotating terminator seamless.
+  function makeRelief(){
+    const height=new Float32Array(W*H);
+    const octave=(n,amplitude)=>{
+      const rows=n/2;
+      const grid=Float32Array.from({length:n*rows},()=>random()-.5);
+      const k=n/W;
+      for(let y=0;y<H;y++){
+        const iy=floor(y*k), a=iy*n,b=((iy+1)%rows)*n;
+        const v=ease(y*k-iy);
+        for(let x=0;x<W;x++){
+          const ix=floor(x*k), j=(ix+1)%n, u=ease(x*k-ix);
+          const value=mix(mix(grid[a+ix],grid[a+j],u),mix(grid[b+ix],grid[b+j],u),v);
+          terrain[y*W+x]+=amplitude*value;
+        }
+      }
+    };
+    for (const [n,a] of [[8,.44],[16,.39],[32,.28],[64,.14],[128,.074],[256,.032],[512,.015]])octave(n,a);
+    for(let i=0;i<terrain.length;i++){
+      const m=terrain[i];
+      terrain[i]=1+.217*m-.118*smooth(.012,.24,-m)+.006*(random()-.5);
+      height[i]=m*.11;
     }
-  }
-  for (let k = 0; k < 740; k++) {
-    const cx = random() * W, cy = 24 + random() * (H - 48);
-    const r = 1.4 + Math.pow(random(), 3.1) * 37;
-    const stretch = 1 / Math.max(.37, Math.sin(cy / H * Math.PI));
-    const rx = Math.min(80, r * stretch), margin = Math.ceil(rx * 1.19);
-    const depth = .0055 + r * .00055;
-    for (let y = Math.max(0, Math.floor(cy - r * 1.2)); y <= Math.min(H - 1, Math.ceil(cy + r * 1.2)); y++) {
-      for (let x = Math.floor(cx - margin); x <= Math.ceil(cx + margin); x++) {
-        const dx = (x - cx) / rx, dy = (y - cy) / r;
-        const d = Math.hypot(dx, dy);
-        if (d > 1.18) continue;
-        const i = y * W + ((x % W + W) % W);
-        const bowl = d < .87 ? -depth * (1 - (d / .87) ** 2) : 0;
-        const rim = depth * .48 * Math.exp(-Math.pow((d - .9) / .095, 2));
-        const peak = r > 13 ? depth * .19 * Math.exp(-Math.pow(d / .16, 2)) : 0;
-        heights[i] += bowl + rim + peak;
-        albedo[i] += .036 * Math.exp(-Math.pow((d - .92) / .16, 2)) - .019 * (1 - smooth(.1, .85, d));
+    // A shallow bowl, raised ejecta and a rounded lip for each impact.
+    function crater(cx,cy,r,depth){
+      const lat=sin(cy/H*Math.PI);
+      const rx=r/max(.24,lat);
+      for(let y=max(1,floor(cy-1.6*r));y<min(H-1,cy+1.6*r);y++){
+        for(let x=floor(cx-1.6*rx);x<cx+1.6*rx;x++){
+          const dx=(x-cx)/rx,dy=(y-cy)/r;
+          const d=sqrt(dx*dx+dy*dy);
+          if(d>1.55)continue;
+          const i=y*W+((x+W)%W);
+          const pit=1-smooth(.15,1.03,d);
+          const lip=bell((d-1)/.218);
+          height[i]+=depth*r*(.18*lip-.67*pit);
+          terrain[i]+=.038*lip-.04*pit;
+        }
       }
     }
-  }
-  for (let y = 1; y < H - 1; y++) {
-    for (let x = 0; x < W; x++) {
-      const i = y * W + x;
-      bumpX[i] = clamp((heights[y * W + ((x + 1) % W)] - heights[y * W + ((x - 1 + W) % W)]) * 22, -.65, .65);
-      bumpY[i] = clamp((heights[i + W] - heights[i - W]) * 18, -.65, .65);
+    for(let i=0;i<660;i++)crater(random()*W,14+random()*(H-28),1.1+pow(random(),4)*6.95,.19+random()*.54);
+    for(let i=0;i<24;i++)crater(random()*W,52+random()*(H-104),6+random()*9,.172+random()*.227);
+    const impact=(u,v,r,d)=>crater(W*(.39+u),H*(.5+v),r,d);
+    impact(.092,-.107,12,.81); impact(.069,-.092,4,.78);
+    impact(-.082,.006,9,.42); impact(-.041,.027,6,.71);
+    impact(-.002,.273,14,.48); impact(.104,.096,5,.72);
+    impact(-.06,.18,10,.53); impact(.025,-.041,3,1.24);
+    for(let i=W;i<W*(H-1);i++){
+      east[i]=clamp(.5*(height[i+1]-height[i-1]),-1,1);
+      north[i]=clamp(.5*(height[i+W]-height[i-W]),-1,1);
     }
   }
-  const globe = makeCanvas(300), gc = globe.getContext('2d');
-  const image = gc.createImageData(300, 300), points = [];
-  for (let y = 0; y < 300; y++) {
-    for (let x = 0; x < 300; x++) {
-      const nx = (x + .5 - 150) / 150, ny = (y + .5 - 150) / 150;
-      const q = 1 - nx * nx - ny * ny;
-      if (q <= 0) continue;
-      const nz = Math.sqrt(q);
-      points.push((y * 300 + x) * 4, nx, ny, nz, Math.atan2(nx, nz) / TAU, Math.floor((Math.asin(ny) / Math.PI + .5) * (H - 2)) * W);
-    }
+  makeRelief();
+
+  // Cache the orthographic projection. Only the terrain lookup and light change per frame.
+  const map=new Float32Array(SIZE*SIZE*9);
+  let used=0;
+  for(let iy=0;iy<SIZE;iy++)for(let ix=0;ix<SIZE;ix++){
+    const x=(ix+.5)*2/SIZE-1,y=(iy+.5)*2/SIZE-1;
+    const d=1-x*x-y*y;
+    if(d<=0)continue;
+    const z=sqrt(d);
+    const row=floor((Math.asin(y)/Math.PI+.5)*(H-2)+1)*W;
+    map[used++]=(iy*SIZE+ix)*4;
+    map[used++]=Math.atan2(x,z)/TAU*W;
+    map[used++]=row;
+    map[used++]=x;
+    map[used++]=y;
+    map[used++]=z;
+    map[used++]=clamp(.66*z-.44*x-.62*y);
+    map[used++]=clamp(d*SIZE/4)*255;
+    map[used++]=.93+.07*smooth(0,.33,z);
   }
-  const pixels = new Float32Array(points);
-  let lastMoon = '';
-  function lunarSurface(p, night) {
-    const key = `${p.toFixed(3)}/${night.toFixed(3)}`;
-    if (key === lastMoon) return;
-    lastMoon = key;
-    const out = image.data;
-    const rotation = .345 + p * .22;
-    const ambient = mix(.39, .045, night);
-    const sun = mix(.91, .055, night);
-    for (let k = 0; k < pixels.length; k += 6) {
-      const at = pixels[k], x = pixels[k + 1], y = pixels[k + 2], z = pixels[k + 3];
-      const u = ((pixels[k + 4] + rotation) % 1 + 1) % 1;
-      const i = pixels[k + 5] + Math.floor(u * W);
-      const bx = bumpX[i], by = bumpY[i];
-      const nx = x + z * bx, ny = y + by, nz = z - x * bx - y * by;
-      const norm = 1 / Math.hypot(nx, ny, nz);
-      const light = Math.max(0, (.88 * nx - .22 * ny + .42 * nz) * norm);
-      const occlusion = 1 - .20 * smooth(.88, 1, Math.hypot(x, y));
-      const base = albedo[i] * (ambient + sun * (light ** .72)) * occlusion;
-      const rim = Math.pow(1 - z, 4) * .016 * night;
-      out[at] = clamp(base * 235 + rim * 110, 0, 255);
-      out[at + 1] = clamp(base * 237 + night * 2 + rim * 176, 0, 255);
-      out[at + 2] = clamp(base * 235 + night * 5 + rim * 230, 0, 255);
-      out[at + 3] = clamp(qEdge(z) * 255, 0, 255);
+
+  let lastMoon='';
+  function lunarSurface(p,night,umbra) {
+    const key=[p,night,umbra].map(x=>Math.round(x*1250)).join('/');
+    if(key===lastMoon)return;
+    lastMoon=key;
+    const out=image.data;
+    const spin=(.39-.307*p)*W;
+    const sunFace=1-smooth(.495,.932,p);
+    const ambient=1-night;
+    for(let k=0;k<used;k+=9){
+      const u=map[k+1]+spin+W;
+      const col=u|0;
+      const i=map[k+2]+(col&(W-1));
+      const b=u-col;
+      const x=map[k+3], y=map[k+4], z=map[k+5], fill=map[k+6];
+      const value=(terrain[i]+b*(terrain[i+1]-terrain[i]))*map[k+8];
+      const dx=east[i]+b*(east[i+1]-east[i]);
+      const dy=north[i]+b*(north[i+1]-north[i]);
+      const relief=dx*(.45*z+.19*x)+dy*(.51+.2*y);
+      const diffuse=(128+84*fill+relief*39)*value;
+      const angle=x-.513*z-.42*p-.093*y;
+      const beam=smooth(-.035,.546,angle-.191*dx+.065*dy)*sunFace;
+      const rim=beam*(145+15*value+76*night);
+      const shadow=(7+23*fill+8*relief)*value;
+      const base=mix(shadow,diffuse,ambient);
+      const occlusion=1-umbra*.78;
+      const cool=night*(1-night);
+      const at=map[k];
+      out[at]=occlusion*(base+rim-54*cool);
+      out[at+1]=occlusion*(base+rim*.85-39*cool+.44*night);
+      out[at+2]=occlusion*(base+rim*(.669-.256*night)+43*cool+5.3*night+1.6*ambient);
+      out[at+3]=map[k+7];
     }
-    gc.putImageData(image, 0, 0);
+    gc.putImageData(image,0,0);
   }
-  function qEdge(z) { return Math.min(1, z * 28); }
   let viewportW, viewportH, left, upper, scale, dpr;
   const SUN_X = 530, Y = 300, R = 106, DAY_X = 270, DISTANCE = SUN_X - DAY_X;
   let position = 1, target = true, dragging = null, raf = 0, previous = 0;
   let motion = null, lastN = -1, velocity = 0, pullVelocity = 0;
   let echo = 0;
-  const state = {night: 1, pulse: 0, pull: 0, phase: 0};
-
-  // The horizon follows the hand exactly. Its field has independent momentum.
-  function updateNight() {
-    const p = clamp(position);
-    const field = state.pulse * Math.sin(Math.PI * p) * .30;
-    state.night = clamp(smooth(.04, .95, p) + field);
+  // Wave time follows the overlap while approaching totality. Once closed,
+  // the expanding ejecta and the adapting sky keep moving independently.
+  const state={night:1,pulse:0,pull:0,phase:0,wave:3.08,fromDark:true,dawn:false};
+  const horizon=3.08;
+  const shadeByPosition=p=>clamp((p-.316)/.684)**1.87;
+  function updateNight(dt=0) {
+    const p=clamp(position), s=state;
+    if(reduced.matches){
+      s.dawn=false; s.wave=p*horizon; s.night=p; s.fromDark=p>.5;
+      return;
+    }
+    if(!dt)return;
+    const darkening=shadeByPosition(p);
+    if(!s.fromDark){
+      s.dawn=false;
+      s.night=darkening;
+      const wave=.387*clamp((p-.59)/.394)**1.67;
+      s.wave=wave;
+      if(p>=.984) s.fromDark=true;
+    } else if(p>.977){
+      s.wave=min(horizon,s.wave+dt);
+      if(s.wave>=horizon)s.dawn=false;
+      s.night=min(1,max(darkening,s.night+dt*3.4));
+    } else {
+      s.dawn=true;
+      const floorTime=.94*smooth(.0,.86,p);
+      // A short click crosses the track much faster than a slow drag. The
+      // outer field catches up before the solar disk reaches full brightness.
+      const catchUp=(1-smooth(.08,.69,p))*smooth(.89,1.47,s.wave);
+      const rate=.87+1.48*smooth(.84,2.75,s.wave)+3.2*catchUp;
+      if(p<.935 && s.wave>2.81)s.wave=2.81;
+      if(s.wave>floorTime) s.wave=max(floorTime,s.wave-rate*dt);
+      else s.wave=min(floorTime,s.wave+1.72*dt);
+      const dim=max(smooth(.013,.86,p),.53*smooth(.49,1.36,s.wave));
+      const strength=(dim-s.night)*7.4;
+      s.night=clamp(s.night+clamp(strength,-1.17,.89)*dt);
+      if(p<.002 && s.night<.006)s.night=0;
+      if(s.wave<=.0002 && p<.002 && s.night===0){
+        s.wave=0; s.fromDark=false; s.dawn=false;
+      }
+    }
   }
 
-  // Positions use the same coordinate space as the switch. Only the field
-  // lags behind the pointer, so the physical hit target stays on the rail.
-  const cool = [93, 188, 255], warm = [255, 148, 63];
-  const stars = [];
-  const particles = Array.from({length: 3000}, () => ({
-    angle: random() * TAU, orbit: random(), depth: random(),
-    color: random(), size: .45 + random(), alpha: .22 + random() * .78,
-  }));
-  const fibers = Array.from({length: 72}, () => ({
-    layer: random() ** 1.7, angle: random() * TAU,
-    speed: .38 + random(), alpha: .04 + random() ** 2 * .32,
-  }));
+  const stars=[];
   function circle(x, y, r, fill) {
     ctx.beginPath();
     ctx.arc(x, y, r, 0, TAU);
@@ -151,23 +201,6 @@
     g.addColorStop(1, rgb(...col, 0));
     circle(x, y, r, g);
   }
-  function brush(col) {
-    const c = makeCanvas(48, 8), d = c.getContext('2d');
-    const g = d.createLinearGradient(0, 0, 48, 0);
-    g.addColorStop(0, rgb(...col, 0));
-    g.addColorStop(.7, rgb(...col, .72));
-    g.addColorStop(1, rgb(255, 255, 249, 1));
-    d.fillStyle = g;
-    d.beginPath();
-    d.moveTo(0, 4);
-    d.lineTo(46, 2.5);
-    d.lineTo(48, 4);
-    d.lineTo(46, 5.5);
-    d.closePath();
-    d.fill();
-    return c;
-  }
-  const brushes = [cool, [157, 152, 255], [181, 238, 255], warm, [255, 216, 158]].map(brush);
   function resize() {
     viewportW = innerWidth;
     viewportH = innerHeight;
@@ -178,16 +211,21 @@
     // Work back from the backing store so fractional DPR never shifts the axis.
     left = 400 - canvas.width / (2 * scale * dpr);
     upper = Y - canvas.height / (2 * scale * dpr);
-    backgroundScale = Math.min(scale * dpr, 1.25, Math.sqrt(880000 / ((viewportW / scale) * (viewportH / scale))));
+    backgroundScale = Math.min(scale * dpr, 1.7, Math.sqrt(1780000 / ((viewportW / scale) * (viewportH / scale))));
     backdrop.width = Math.ceil(viewportW / scale * backgroundScale);
     backdrop.height = Math.ceil(viewportH / scale * backgroundScale);
     skyKey = '';
     button.style.width = `${504 * scale}px`;
     button.style.height = `${240 * scale}px`;
     stars.length = 0;
-    for (let i = 0; i < 350; i++) {
-      stars.push({x: left + random() * viewportW / scale, y: upper + random() * viewportH / scale,
-        r: .32 + random() ** 6 * 1.28, a: .16 + random() * .7});
+    let hash=9345;
+    const fixed=() => ((hash=Math.imul(hash,1664525)+1013904223|0)>>>0)/4294967296;
+    for (let i = 0; i < 410; i++) {
+      stars.push({x: left + fixed() * viewportW / scale, y: upper + fixed() * viewportH / scale,
+        r:.32+fixed()**4*.73, a:.065+fixed()*.45});
+    }
+    for(const [x,y,r] of [[89,519,2.05],[570,60,1.7],[599,149,1.38],[750,48,1.36],[30,465,1.32],[639,488,1.15],[430,424,1.05],[691,529,1.43],[179,475,1.28],[335,76,1.15],[190,131,1.05]]){
+      stars.push({x,y,r,a:.786});
     }
     wake();
   }
@@ -195,296 +233,293 @@
   track.roundRect(148, 180, 504, 240, 120);
   const well = new Path2D();
   well.rect(-300, -300, 1400, 1200);
-  well.addPath(track);
+  well.roundRect(146,178,508,244,122);
 
-  function drawBackdrop(night) {
-    const key = [night.toFixed(3), options.glow].join('/');
-    if (key === skyKey) return;
-    skyKey = key;
-    ctx = back;
-    const s = backgroundScale;
-    ctx.setTransform(s, 0, 0, s, -left * s, -upper * s);
-    const dusk = 4 * night * (1 - night);
-    ctx.fillStyle = rgb(mix(232, 6, night) - dusk * 43,
-      mix(232, 10, night) - dusk * 29, mix(228, 19, night) - dusk * 2);
-    ctx.fillRect(left - 2, upper - 2, backdrop.width / s + 4, backdrop.height / s + 4);
-    glow(SUN_X + 65, Y, 485, [255, 247, 221], (1 - night) * .68);
-    glow(DAY_X, Y - 40, 420, [36, 70, 125], night * .26);
-    glow(SUN_X + 55, Y, 453, [255, 157, 96], dusk * .45);
+  // Recessed translucent track. Precompute the two resting fields and
+  // shade the stage independently of the moving lunar surface.
+  function drawBackdrop(night, warmth, after) {
+    const key=[night,warmth,after,options.glow].map(q=>Math.round(q*330)).join('/');
+    if(key===skyKey)return;
+    skyKey=key;
+    ctx=back;
+    const s=backgroundScale;
+    const width=backdrop.width/s,height=backdrop.height/s;
+    ctx.setTransform(s,0,0,s,-left*s,-upper*s);
+    const twilight=4*night*(1-night);
+    const red=mix(225,17,night)-13*twilight-4*after;
+    const green=mix(225,17,night)-5*twilight-4*after;
+    const blue=mix(225,22,night)+22*twilight-4*after;
+    ctx.fillStyle=rgb(red,green,blue);
+    ctx.fillRect(left-1,upper-1,width+2,height+2);
+    const sunbeam=[255,mix(249,151,night),mix(229,76,night)];
+    const warmAmount=warmth*(1-.302*night)*min(1,.69+.31*options.glow);
+    const spread=mix(549,403,night);
+    const floorColor=ctx.createRadialGradient(SUN_X,Y,0,SUN_X,Y,spread);
+    floorColor.addColorStop(0,rgb(255,mix(252,163,night),mix(241,102,night),warmAmount));
+    floorColor.addColorStop(.25,rgb(255,mix(249,172,night),mix(240,95,night),.925*warmAmount));
+    floorColor.addColorStop(.65,rgb(252,mix(241,119,night),mix(228,74,night),.37*warmAmount));
+    floorColor.addColorStop(1,rgb(253,230,212,0));
+    ctx.fillStyle=floorColor;
+    ctx.fillRect(left-1,upper-1,width+2,height+2);
+
+    const offAxis=ctx.createLinearGradient(0,Y-335,0,Y+335);
+    offAxis.addColorStop(0,rgb(249,237,220,.49*(1-night)));
+    offAxis.addColorStop(.37,'#f5ebe100');
+    offAxis.addColorStop(.63,'#f5ebe100');
+    offAxis.addColorStop(1,rgb(249,237,220,.49*(1-night)));
+    ctx.fillStyle=offAxis;ctx.fillRect(left-1,upper-1,width+2,height+2);
     ctx.save();
     ctx.clip(track);
-    ctx.fillStyle = rgb(mix(218, 2, night), mix(219, 4, night), mix(218, 11, night));
-    ctx.fillRect(148, 180, 504, 240);
-    ctx.save();
-    ctx.translate(5, 9);
-    ctx.shadowColor = rgb(0, 0, 0, .55);
-    ctx.shadowBlur = 12 * s;
-    ctx.fillStyle = rgb(46, 49, 53, .3 * (1 - night));
-    ctx.fill(well, 'evenodd');
+    ctx.fillStyle=rgb(1,1,7,.302*night);
+    ctx.fillRect(145,177,510,246);
+    const inner=(x,y,blur,col)=>{
+      ctx.shadowColor=col; ctx.shadowBlur=blur*s;
+      ctx.shadowOffsetX=x*s;ctx.shadowOffsetY=y*s;
+      ctx.fillStyle='#000'; ctx.fill(well,'evenodd');
+    };
+    inner(11,14,10,rgb(18,17,23,.318*(1-night)+.46*night));
+    inner(1,2,4,rgb(13,15,21,.083*(1-night)));
+    inner(-8,-10,15,rgb(255,255,255,1*(1-night)));
+    ctx.shadowColor='transparent';
+    const shade=ctx.createLinearGradient(173,0,633,0);
+    shade.addColorStop(0,rgb(228,227,232,.035*(1-night)));
+    shade.addColorStop(.65,rgb(...sunbeam,(.59-.50*night)*warmAmount));
+    shade.addColorStop(1,rgb(254,251,231,.625*warmAmount*(1-night)));
+    ctx.fillStyle=shade; ctx.fill(track);
     ctx.restore();
-    ctx.save();
-    ctx.translate(-5, -9);
-    ctx.shadowColor = rgb(255, 255, 250, .8 * (1 - night));
-    ctx.shadowBlur = 9 * s;
-    ctx.fillStyle = rgb(255, 255, 245, .6 * (1 - night));
-    ctx.fill(well, 'evenodd');
+    ctx.lineWidth=1.06; ctx.strokeStyle=rgb(255,255,254,.375*(1-night)); ctx.stroke(track);
+    ctx.save(); ctx.globalCompositeOperation='lighter';
+    glow(SUN_X,Y,316,[255,188,72],warmAmount*(.058+.19*night));
+    glow(SUN_X,Y,155,[255,237,129],warmAmount*.09);
     ctx.restore();
-    glow(SUN_X + 54, Y, 205, [255, 248, 228], .84 * (1 - night));
-    ctx.restore();
-    ctx.strokeStyle = rgb(166, 210, 255, night * .11);
-    ctx.lineWidth = 1;
-    ctx.stroke(track);
-    ctx = front;
+    ctx=front;
   }
 
-  // As the sphere approaches, draw out the sun's near limb and pinch its
-  // opposite edge. Both halves share the same centre line, even on reversal.
-  function drawSun(p, night, pull, pulse) {
-    const solar = 1 - smooth(.9, .998, p);
-    if (solar > 0) {
-      glow(SUN_X, Y, 210, [255, 182, 100], .56 * solar);
-      glow(SUN_X + 22, Y, 148, [255, 250, 208], .9 * solar * (1 - night));
-      const sun = ctx.createRadialGradient(SUN_X - 9, Y - 8, 1, SUN_X, Y, 101);
-      sun.addColorStop(0, rgb(255, mix(252, 201, night), mix(225, 111, night)));
-      sun.addColorStop(.77, rgb(255, mix(249, 148, night), mix(198, 58, night)));
-      sun.addColorStop(1, rgb(246, mix(215, 100, night), mix(128, 34, night)));
-      const force = pulse * smooth(0, .22, p) * (1 - smooth(.56, 1, p));
-      const reach = force * (22 * options.stretch + Math.abs(pull) * .52);
-      const squash = Math.min(.18, reach / 520);
-      ctx.save();
-      ctx.translate(SUN_X, Y);
-      ctx.scale(1, 1 - squash);
-      ctx.globalAlpha = solar;
-      ctx.beginPath();
-      ctx.moveTo(0, -101);
-      ctx.bezierCurveTo(-56, -101, -101 - reach * .48, -51, -101 - reach, 0);
-      ctx.bezierCurveTo(-101 - reach * .48, 51, -56, 101, 0, 101);
-      ctx.arc(0, 0, 101, Math.PI / 2, -Math.PI / 2, true);
-      ctx.closePath();
-      ctx.clip();
-      ctx.translate(-SUN_X, -Y);
-      ctx.fillStyle = sun;
-      ctx.fillRect(SUN_X - 101 - reach, Y - 101, 203 + reach, 202);
-      glow(SUN_X - 94 - reach, Y, 118, [255, 248, 185], force * .9);
-      ctx.restore();
-    }
-  }
-
-  // Radially deflect nearby stars, then shear the outer field in the
-  // direction of the trailing rim. Distant stars stay nearly stationary.
-  function drawStars(mx, night, pull) {
-    if (night < .01) return;
+  function drawStars(night, fade) {
+    if(night<.55||fade<=.002)return;
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (const s of stars) {
-      const x = s.x - mx, y = s.y - Y;
-      const d = Math.max(.1, Math.hypot(x, y));
-      const bend = night * R * R / (d * d + R * R);
-      const sx = mx + x * (1 + bend) + pull * bend * .85;
-      const sy = Y + y * (1 + bend);
-      if (Math.hypot(sx - clamp(sx, DAY_X, SUN_X), sy - Y) < 120) continue;
-      const a = night * s.a;
-      circle(sx, sy, s.r * (.7 + bend), rgb(171, 205, 248, a));
-      if (s.r > 1.26) {
-        glow(sx, sy, s.r * 8, [145, 192, 255], a * .31);
-        ctx.fillStyle = rgb(208, 229, 255, .36 * a);
-        ctx.fillRect(sx - 4, sy - .38, 8, .76);
-        ctx.fillRect(sx - .38, sy - 4, .76, 8);
+    ctx.globalCompositeOperation='lighter';
+    for(const s of stars) {
+      if(Math.hypot(s.x-clamp(s.x,DAY_X,SUN_X),s.y-Y)<121)continue;
+      const a=s.a*fade*smooth(.55,.99,night);
+      const c=s.x<49 || s.x>640 ? [255,217,178] : [157,183,236];
+      circle(s.x,s.y,s.r,rgb(...c,a));
+      if(s.r>1.02){
+        glow(s.x,s.y,s.r*11,c,a*.137);
+        glow(s.x,s.y,s.r*3.3,c,a*.405);
+        circle(s.x,s.y,s.r*.51,rgb(254,250,230,a));
+        if(s.r>1.45){
+          const k=s.r*5.3;
+          ctx.fillStyle=rgb(187,212,255,a*.42);
+          ctx.fillRect(s.x-k,s.y-.32,k*2,.64);
+          ctx.fillRect(s.x-.32,s.y-k,.64,k*2);
+        }
       }
     }
     ctx.restore();
   }
 
-  function drawDust(mx, phase, pulse, pull, night) {
-    if (!options.particles || pulse < .001) return;
-    const density = scale * dpr;
-    const speed = Math.min(1, Math.abs(pull) / 95);
+  function drawSun(heat, pale, pull) {
+    const r=98.8;
+    const corona=ctx.createRadialGradient(SUN_X,Y,r-2,SUN_X,Y,r+19);
+    corona.addColorStop(0,rgb(255,228,128,heat*.38*options.glow*(1-smooth(.8,.98,position))));
+    corona.addColorStop(.24,rgb(255,241,148,heat*.19*options.glow*(1-smooth(.8,.98,position))));
+    corona.addColorStop(1,'#fff0b000');
+    circle(SUN_X,Y,r+19,corona);
+    const body=ctx.createRadialGradient(SUN_X,Y,0,SUN_X,Y,r);
+    const fill=(t,red,green,blue,warm)=>{
+      body.addColorStop(t,rgb(mix(140,red,min(1,heat*1.27)),mix(54,green,heat*(.779+.221*pale)),mix(17,mix(warm,blue,pale),heat)));
+    };
+    fill(0,255,254,241,122);fill(.62,255,254,236,106);
+    fill(.865,255,253,214,87);fill(.96,255,249,187,69);fill(1,255,230,120,59);
+    circle(SUN_X,Y,r,body);
+    ctx.strokeStyle=rgb(255,221,105,.32*heat);ctx.lineWidth=.7;ctx.stroke();
+    if(abs(pull)>12 && heat>.12){
+      const energy=clamp(abs(pull)/104)*.19*heat;
+      glow(SUN_X+pull*.27,Y,r+24,[255,213,122],energy);
+    }
+  }
+
+  // A particle has a bright tip and a tapered, coloured exposure behind it.
+  // Reusing small brushes keeps thousands of different velocities affordable.
+  const palette=[
+    [255,222,142],[255,160,78],[255,126,63],[252,81,66],[251,71,93],
+    [245,72,126],[180,88,190],[142,113,249],[140,135,255],[178,170,249]
+  ];
+  function brush(col,day) {
+    const c=makeCanvas(56,12), b=c.getContext('2d');
+    const data=b.createImageData(56,12);
+    for(let y=0;y<12;y++)for(let x=0;x<56;x++){
+      const i=(y*56+x)*4;
+      const u=x/56, dy=(y-5.5)/1.02;
+      const head=smooth(.15,1,u);
+      const bright=day?0:.018+.093*head;
+      for(let k=0;k<3;k++)data.data[i+k]=mix(col[k],255,bright);
+      const shape=bell(dy/(.845+.19*head))+.105*bell(dy/2.3);
+      data.data[i+3]=255*shape*mix(.20,1,pow(u,.75))*smooth(0,.032,u)*(1-smooth(.952,1,u));
+    }
+    b.putImageData(data,0,0);
+    return c;
+  }
+  const fire=palette.map(c=>brush(c,false));
+  const ash=palette.map((c,i)=>brush(i===0?[255,165,27]:i===1?[255,134,16]:c,true));
+  // The largest flares start near the last exposed limb, leaving a
+  // much quieter sector on the side facing the lunar shadow.
+  const jets=[5.36,5.67,.04,.32,.46,1.812,2.25,3.39,4.48];
+  const dust=Array.from({length:3000},(_,i)=>{
+    const stream=i%jets.length;
+    const scatter=(random()+random()+random()-1.5)*.409;
+    return {
+      a:random()<.138 ? random()*TAU : jets[stream]+scatter,
+      seed:random(),delay:random()**1.53*.205, speed:random(), heat:random(),
+      size:random(), depth:random(), alpha:.6+.4*random()
+    };
+  });
+  function drawDust(pull) {
+    const age=state.wave;
+    if(!options.particles || age<.001 || age>=horizon || reduced.matches)return;
+    const inward=state.dawn;
+    const density=scale*dpr;
+    const stretch=clamp(abs(pull)/100);
+    const flick=clamp(abs(dragging?.speed||0)/850)*options.stretch;
+    const early=1-smooth(.23,.695,age);
+    const spread=smooth(.398,.79,age);
+    const cold=smooth(.321,2.074,age);
+    const quiet=1-smooth(1.53,2.98,age);
+    const drift=state.phase*.35;
+    const exposed=inward?smooth(.18,.772,1-state.night):0;
+    const returning=Math.floor(options.particles*exposed);
+    const centre=SUN_X+clamp(pull*.16,-14,14)*smooth(.22,.87,age);
+    const recoil=smooth(.15,.6,age);
+    const intensity=(inward ? .89 : 1)*(.76+.24*options.glow);
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < options.particles; i++) {
-      const q = particles[i];
-      // A continuous inward spiral, with faster angular motion near the core.
-      const u = (q.orbit + phase * (.13 + q.depth * .09)) % 1;
-      const radius = R + 6 + (1 - u) ** 2 * (410 + q.depth * 240);
-      const angle = q.angle + phase * .5 + u * u * 5.8;
-      const cs = Math.cos(angle), sn = Math.sin(angle);
-      const lag = pull * (.5 + q.depth) * (.55 + cs * Math.sign(pull) * .46);
-      const x = mx + cs * radius + lag, y = Y + sn * radius * (1 - .23 * speed);
-      if (x < left - 46 || x > 800 - left + 46 || y < upper - 46 || y > 600 - upper + 46) continue;
-      const vx = -sn - cs * (1 - u) * .8, vy = cs - sn * (1 - u) * .8;
-      const length = (3 + 12 * u + speed * 21) * q.size;
-      const norm = density / Math.hypot(vx, vy);
-      const ink = cs + .54 * (q.color - .5) > 0 ? (q.color > .56 ? 3 : 4) : Math.floor(q.color * 3);
-      ctx.globalAlpha = pulse * q.alpha * (.32 + speed * .35) * smooth(0, .22, u) * (1 - smooth(.88, 1, u));
-      ctx.setTransform(norm * vx, norm * vy, -norm * vy, norm * vx, (x - left) * density, (y - upper) * density);
-      ctx.drawImage(brushes[ink], -length, -3.3 * q.size, length, 6.6 * q.size);
+    ctx.globalCompositeOperation='source-over';
+    for(let i=0;i<options.particles;i++){
+      if(i===returning)ctx.globalCompositeOperation='lighter';
+      const d=dust[i];
+      const t=age-d.delay*(inward ? .62 : 1);
+      if(t<=0)continue;
+      const power=( .034+.98*d.speed**1.005)*(.81+.34*d.depth);
+      const wind=cos(d.a+.62);
+      const speed=power*(502+wind*80);
+      const radius=97.5+speed*(t-.054*t*t)+13*d.seed;
+      const spin=1.54+.55*power+.433*d.heat;
+      const f=1-exp(-6*t);
+      const bend=spin*(t+.044*f);
+      const theta=d.a-bend+.22*(d.seed-.5)+d.delay*1.35-(.152+.042*d.depth)*drift
+        +.195*(1-spread)+.49*spread;
+      const cs=cos(theta),sn=sin(theta);
+      const lag=pull*(.18+.51*d.depth)*(.66-.26*cs)*recoil;
+      const x=centre+cs*radius+lag;
+      const y=Y+sn*radius*(1-.08*stretch);
+      if(x<left-114 || x>800-left+114 || y<upper-114 || y>600-upper+114)continue;
+      const colorShift=inward ? clamp((radius-265)/64,-2.48,4.6)*(1-.85*cold) : 0;
+      const hue=clamp(floor(7.34*cold+1.836*smooth(.02,.83,age)+(d.heat-.431)*3.76+colorShift),0,9);
+      const tangent=spin*radius*(1+.27*(1-f))*(inward ? .7+.4*d.heat : 1);
+      const radial=speed*(1-.108*t);
+      const vx=cs*radial+sn*tangent, vy=sn*radial-cs*tangent;
+      const length=(11+17*early+clamp((radius-100)*.088,0,43)+7*early*d.depth)
+          *(.57+.719*d.size)*(.79+.249*power)*(1+.163*spread-.453*smooth(1.21,2.77,age))
+          *(1+.46*stretch+.487*stretch*stretch+.82*flick*flick)
+          *(inward ? .664+.117*power : 1-.33*early);
+      const height=(5.21+6.13*d.depth)*(.945+.23*spread-.096*cold);
+      const emergence=smooth(0,.093,t);
+      const energy=emergence*quiet*d.alpha*intensity*(1.283+.23*spread-.48*cold)*(.68+.34*d.depth)*(inward ? .23+.58*smooth(.13,.9,age) : .471+.55*smooth(.17,.535,age));
+      if(energy<.003)continue;
+      const inv=density/sqrt(vx*vx+vy*vy)*(inward?-1:1);
+      ctx.setTransform(inv*vx,inv*vy,-inv*vy,inv*vx,(x-left)*density,(y-upper)*density);
+      ctx.globalAlpha=clamp(energy);
+      ctx.drawImage(i<returning?ash[hue]:fire[hue],inward?-length*.37:-length*.79,-height*.5,length,height);
     }
     ctx.restore();
   }
 
-  // The near part of the disk passes in front of the silhouette. Light from
-  // its far side bends over the horizon. Layers have different response times.
-  function drawDisk(mx, phase, power, pull, frontHalf) {
-    if (power < .002) return;
-    const stretch = clamp(Math.abs(pull) / 105);
-    const radius = 202 + stretch * 35;
-    const tilt = -.127 + pull * .00042;
-    ctx.save();
-    ctx.translate(mx, Y);
-    ctx.globalCompositeOperation = 'lighter';
-    const color = ctx.createLinearGradient(-radius + pull, 0, radius + pull, 0);
-    color.addColorStop(0, '#4774ff');
-    color.addColorStop(.20, '#56b7ff');
-    color.addColorStop(.39, '#cef5ff');
-    color.addColorStop(.57, '#fff1dc');
-    color.addColorStop(.76, '#ffb25e');
-    color.addColorStop(1, '#f2541a');
-    ctx.strokeStyle = color;
-    const strength = Math.min(1.5, .27 + .73 * options.glow) * power;
-    function stroke(layer, phaseOffset, width, alpha, count) {
-      const span = radius * (.79 + .62 * layer);
-      const orbit = 21 + layer * 29;
-      ctx.beginPath();
-      for (let i = 0; i <= count; i++) {
-        const a = Math.PI * i / count;
-        const cos = Math.cos(a), sin = Math.sin(a);
-        const wave = Math.sin(phaseOffset + a * 5) * sin;
-        const lag = pull * (.24 + .81 * layer) * (1 - .67 * sin * sin);
-        const x = span * cos + lag + wave * 3;
-        // The projected far rim approaches the circular photon ring at x=0.
-        const lens = 1 / (1 + (x / (R * .99)) ** 4);
-        const rise = (R + 3 + 20 * layer - orbit) * lens;
-        const y = (frontHalf ? orbit : -orbit - rise) * sin + tilt * x + wave * (2 + layer * 3);
-        ctx.lineTo(x, y);
-      }
-      ctx.lineWidth = width;
-      ctx.globalAlpha = clamp(strength * alpha);
-      ctx.stroke();
+  function ring(x, power, after) {
+    if(power<.001 || !options.glow)return;
+    ctx.save(); ctx.globalCompositeOperation='lighter';
+    const g=ctx.createRadialGradient(x,Y,R-1,x,Y,R+119);
+    const a=options.glow*power;
+    g.addColorStop(0,rgb(255,246,208,1.22*a));
+    g.addColorStop(.019,rgb(255,246,228,.85*a));
+    g.addColorStop(.047,rgb(245,224,198,.43*a));
+    g.addColorStop(.12,rgb(241,232,218,.24*a));
+    g.addColorStop(.27,rgb(234,212,182,.11*a));
+    g.addColorStop(.56,rgb(215,188,149,.046*a));
+    g.addColorStop(1,rgb(190,160,132,0));
+    circle(x,Y,R+119,g);
+    ctx.translate(x,Y);
+    // Numerous faint, uneven rays break the edge without crossing the disk.
+    for(let j=0;j<63;j++){
+      const a=j*2.399963,falloff=dust[j].speed;
+      const radius=R+falloff*19;
+      const k=(.047+after*.035)*power;
+      glow(cos(a)*radius,sin(a)*radius,33+42*dust[j].heat,[246,235,221],k*dust[j].size);
     }
-    for (const [width, alpha] of [[57,.026],[31,.05],[15,.09],[6,.17],[1.4,.84]]) {
-      stroke(.24, phase * 1.55, width, alpha, 86);
-    }
-    for (const f of fibers) {
-      stroke(f.layer, f.angle + phase * f.speed * 2.25, .48 + f.alpha * 1.6, f.alpha * (1 - .57 * f.layer), 72);
-    }
-    ctx.globalAlpha = Math.min(1, strength * .32);
-    const x = (pull < 0 ? -1 : 1) * radius * .91 + pull * .42;
-    glow(x, tilt * x, 46, x < 0 ? cool : warm, .38);
     ctx.restore();
   }
-
-  // A soft trailing edge stretches while the horizon and its centre stay put.
-  function drawWake(mx, pull, phase, pulse, night) {
-    const reach = Math.abs(pull);
-    if (reach < 1 || pulse < .001) return;
-    const sign = Math.sign(pull);
-    const tension = smooth(0, 70, reach) * pulse;
-    const tint = sign > 0 ? warm : cool;
+  function diamond(x, power) {
+    if(!options.glow||power<.001)return;
     ctx.save();
-    ctx.translate(mx, Y);
-    ctx.scale(sign, 1);
-    const gradient = ctx.createLinearGradient(0, 0, R + reach, 0);
-    gradient.addColorStop(0, 'rgba(5,7,18,0)');
-    gradient.addColorStop(.43, 'rgba(4,7,19,.94)');
-    gradient.addColorStop(.86, 'rgba(16,18,29,.73)');
-    gradient.addColorStop(1, 'rgba(29,25,40,0)');
-    ctx.globalAlpha = tension * (.43 + .57 * night);
-    ctx.fillStyle = gradient;
-    ctx.beginPath();
-    ctx.moveTo(0, -R);
-    ctx.bezierCurveTo(88, -R, 85 + reach * .46, -38, R + reach, 0);
-    ctx.bezierCurveTo(85 + reach * .46, 38, 88, R, 0, R);
-    ctx.fill();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = rgb(...tint);
-    for (let i = 0; i < 22; i++) {
-      const u = i / 21;
-      const tail = reach * (.28 + u * .84);
-      const wobble = Math.sin(i * .73 + phase * 4) * u * 6;
-      ctx.lineWidth = i % 5 === 0 ? 2.1 : .85;
-      ctx.globalAlpha = tension * (.24 - .19 * u);
-      ctx.beginPath();
-      for (let k = 0; k <= 60; k++) {
-        const a = (k / 60 - .5) * Math.PI;
-        const c = Math.cos(a);
-        const x = (R + 2) * c + tail * c ** (2.15 + u);
-        const y = (R + 2) * Math.sin(a) + wobble * c;
-        ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
+    ctx.globalCompositeOperation='lighter';
+    glow(x,Y,301,[244,151,102],power*.51);
+    glow(x,Y,124,[255,181,117],power*.492);
+    glow(x,Y,43,[255,218,155],power*.73);
+    glow(x,Y,19,[255,236,194],power);
+    glow(x,Y,8.8,[255,255,238],power);
     ctx.restore();
   }
 
   function drawScene() {
-    const mx = DAY_X + position * DISTANCE;
-    const {night, phase} = state;
-    const pulse = reduced.matches ? 0 : state.pulse;
-    const pull = reduced.matches ? 0 : 158 * Math.tanh(state.pull * options.stretch / 158);
-    const strength = clamp(.6 * night + pulse * .82);
-    const disk = (.32 * night + pulse * .60) * smooth(.06, .72, night);
-    drawBackdrop(night);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(backdrop, 0, 0, canvas.width, canvas.height);
-    ctx.setTransform(scale * dpr, 0, 0, scale * dpr, -left * scale * dpr, -upper * scale * dpr);
-    drawStars(mx, night, pull);
-    drawSun(clamp(position), night, pull, pulse);
-    glow(mx - 86, Y, 246, cool, (.11 + .23 * pulse) * night);
-    glow(mx + 100, Y, 236, warm, (.14 + .31 * pulse) * night);
-    drawDust(mx, phase, pulse, pull, night);
-    drawWake(mx, pull, phase, pulse, night);
-    drawDisk(mx, phase, disk, pull, false);
-    if (strength > .001) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const g = ctx.createRadialGradient(mx, Y, R - 2, mx, Y, R + 47);
-      const a = strength * options.glow;
-      g.addColorStop(0, rgb(209, 244, 255, .85 * a));
-      g.addColorStop(.05, rgb(255, 247, 233, a));
-      g.addColorStop(.10, rgb(224, 234, 255, .47 * a));
-      g.addColorStop(.26, rgb(139, 166, 226, .19 * a));
-      g.addColorStop(1, 'rgba(96,132,212,0)');
-      circle(mx, Y, R + 47, g);
+    const mx=DAY_X+position*DISTANCE, p=clamp(position);
+    const {night, wave, dawn}=state;
+    const pull=reduced.matches?0:124*Math.tanh(state.pull*options.stretch/124);
+    const after=dawn?0:smooth(.22,.4,wave)*(1-smooth(.44,1.22,wave));
+    const heat=dawn ? clamp(.1+.514*(1-night)+.73*(1-smooth(.928,2.68,wave))) : 1;
+    const pale=dawn?1-smooth(0,1.51,wave):1;
+    const warmth=dawn ? clamp((1-smooth(1.1,2.74,wave))*.675+(.69*(1-night))) :
+      1-smooth(.893,1.005,p);
+    const obscured=smooth(.925,.994,p);
+    const end=dawn ? 1 : smooth(1.24,2.82,wave);
+    const rim=obscured*(.875-.493*end);
+    const flare=dawn ? 0 : smooth(.87,.962,p)*(1-smooth(.332,.429,wave));
+    const umbra=dawn ? smooth(.68,.945,night)*smooth(.27,.71,p)*(1-smooth(.886,.99,p)) : after;
+    drawBackdrop(night,warmth,after);
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.drawImage(backdrop,0,0,canvas.width,canvas.height);
+    ctx.setTransform(scale*dpr,0,0,scale*dpr,-left*scale*dpr,-upper*scale*dpr);
+    drawStars(night,dawn?1:smooth(.84,2.6,wave));
+    drawDust(pull);
+    if(p<.996)drawSun(heat,pale,pull);
+    ctx.save();
+    const shadow=ctx.createRadialGradient(mx-4,Y+6,R*.83,mx-4,Y+6,R+55);
+    shadow.addColorStop(0,rgb(33,27,24,.20*(1-night)));
+    shadow.addColorStop(.39,rgb(42,34,30,.09*(1-night)));
+    shadow.addColorStop(.72,rgb(48,35,22,.026*(1-night)));
+    shadow.addColorStop(1,rgb(30,15,5,0));
+    circle(mx-4,Y+6,R+55,shadow);
+    ctx.restore();
+    ring(mx,rim,after);
+    lunarSurface(position,night,umbra);
+    ctx.drawImage(globe,mx-R,Y-R,R*2,R*2);
+    if(rim>.002 && options.glow>0){
+      ctx.save(); ctx.globalCompositeOperation='lighter';
+      const g=ctx.createRadialGradient(mx,Y,R-10,mx,Y,R+.5);
+      g.addColorStop(0,'#ffe8ce00');
+      g.addColorStop(.72,rgb(250,242,230,.068*rim*options.glow));
+      g.addColorStop(1,rgb(252,242,232,.4*rim*options.glow));
+      circle(mx,Y,R+.5,g);
       ctx.restore();
     }
-    glow(mx, Y + 8, 147, [12, 14, 19], .42 * (1 - night));
-    lunarSurface(position, night);
-    ctx.drawImage(globe, mx - R, Y - R, R * 2, R * 2);
-    if (strength > .001) {
-      ctx.save();
-      circle(mx, Y, R - .6, rgb(0, 2, 9, .74 * night));
-      const rim = ctx.createLinearGradient(mx - R, Y, mx + R, Y);
-      rim.addColorStop(0, '#79ceff');
-      rim.addColorStop(.46, '#e2f8ff');
-      rim.addColorStop(.68, '#fff9ea');
-      rim.addColorStop(1, '#ffa147');
-      ctx.beginPath();
-      ctx.arc(mx, Y, R, 0, TAU);
-      ctx.lineWidth = 1.25;
-      ctx.strokeStyle = rim;
-      ctx.globalAlpha = strength;
-      ctx.stroke();
+    diamond(mx+R*.99,flare);
+    if(dawn && p<.69 && night>.065){
+      ctx.save();ctx.globalCompositeOperation='lighter';
+      const power=4*night*(1-night)*(1-smooth(.25,.69,p));
+      glow(mx+R*.98,Y,113,[255,148,63],power*.208);
       ctx.restore();
     }
-    drawDisk(mx, phase, disk, pull, true);
-    if (night > .01) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      for (const s of [-1, 1]) {
-        const angle = -.115 + .15 * Math.sin(phase * 2) * pulse;
-        const x = mx + s * Math.cos(angle) * R;
-        const y = Y + s * Math.sin(angle) * R;
-        const color = s < 0 ? cool : warm;
-        const power = (.18 + .69 * pulse + Math.max(0, pull * s / 230)) * night;
-        glow(x, y, 93, color, power * .57);
-        glow(x, y, 31, color, power * .78);
-        glow(x, y, 10, [255, 249, 235], power);
-      }
-      ctx.restore();
-    }
-    if (night !== lastN) {
-      root.style.backgroundColor = rgb(mix(232, 6, night), mix(232, 10, night), mix(228, 19, night));
-      lastN = night;
+    if(night!==lastN){
+      root.style.backgroundColor=rgb(mix(232,17,night),mix(232,17,night),mix(228,22,night));
+      lastN=night;
     }
   }
   function wake() {
@@ -498,7 +533,7 @@
     target = Boolean(dark);
     root.dataset.theme = target ? 'dark' : 'light';
     button.setAttribute('aria-checked', String(target));
-    document.querySelector('meta[name="theme-color"]').content = target ? '#0b1019' : '#e8e8e5';
+    document.querySelector('meta[name="theme-color"]').content = target ? '#111116' : '#e8e8e5';
     if (changed) dispatchEvent(new CustomEvent('eclipsechange', {detail: {dark: target}}));
   }
   function settle(dark) {
@@ -506,6 +541,10 @@
     position = +Boolean(dark);
     velocity = 0;
     state.pull = pullVelocity = state.pulse = echo = 0;
+    state.night=position;
+    state.dawn=false;
+    state.fromDark=!!position;
+    state.wave=position*horizon;
     emit(dark);
     updateNight();
     wake();
@@ -571,7 +610,7 @@
     pullVelocity += ((pullGoal - state.pull) * 250 - pullVelocity * 21) * dt;
     state.pull += pullVelocity * dt;
     if (state.pulse > .001 || holding) state.phase += dt * (.65 + .6 * Math.min(1, Math.abs(state.pull) / 100));
-    updateNight();
+    updateNight(dt);
   }
   function tick(now) {
     raf = 0;
@@ -585,7 +624,7 @@
       const steps = Math.max(1, Math.ceil(dt * 180));
       for (let i = 0; i < steps; i++) advance(dt / steps);
     }
-    const active = !reduced.matches && (motion || dragging?.moved || echo > 0 || state.pulse > .001 || Math.abs(state.pull) > .02 || Math.abs(pullVelocity) > .03);
+    const active = !reduced.matches && (motion || dragging?.moved || (state.wave>0 && state.wave<horizon) || Math.abs(clamp(position)-state.night)>.001 || echo > 0 || state.pulse > .001 || Math.abs(state.pull) > .02 || Math.abs(pullVelocity) > .03);
     if (!active) {
       state.pulse = state.pull = pullVelocity = 0;
       updateNight();
@@ -671,5 +710,11 @@
     get dark() {return target;},
     get options() {return {...options};}
   });
+  window.effect = Object.freeze({
+    play: window.eclipse.toggle,
+    setOptions: window.eclipse.setOptions,
+    get dark() {return target;}
+  });
+  if(location.hash==='#day')settle(false);
   resize();
 })();

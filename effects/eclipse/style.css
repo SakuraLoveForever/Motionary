@@ -1,4 +1,4 @@
-:root { color-scheme: dark; background: #0b1019; }
+:root { color-scheme: dark; background: #111116; }
 :root[data-theme="light"] { color-scheme: light; background: #e8e8e5; }
 * { box-sizing: border-box; }
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }

@@ -1,14 +1,16 @@
 # 001 · 日食开关
 
-[▶ 高清视频](https://sakuraloveforever.github.io/Motionary/effects/eclipse/preview.mp4)　·　[在线调参](https://sakuraloveforever.github.io/Motionary/#effect/eclipse)　·　[独立体验](https://sakuraloveforever.github.io/Motionary/effects/eclipse/)
+[▶ 高清视频](https://sakuraloveforever.github.io/Motionary/effects/eclipse/preview.mp4)　·　[在线调参](https://sakuraloveforever.github.io/Motionary/#effect/eclipse)　·　[独立体验](https://sakuraloveforever.github.io/Motionary/effects/eclipse/)　·　[从白天开始](https://sakuraloveforever.github.io/Motionary/effects/eclipse/#day)
 
 [![日食开关拖拽与日夜切换演示](preview.webp)](https://sakuraloveforever.github.io/Motionary/effects/eclipse/preview.mp4)
 
-按住黑洞慢慢向左拖，然后快速反向。球心跟着指针水平移动，光带与星尘稍晚跟上，停住时仍能看到星尘向内旋转。松手时越过中点会切换模式，未过中点则弹回原位。
+月球从左侧沿水平轨道遮住右侧太阳。临近全食时，钻石环点亮金色火花，火花逐渐向外扩展成红紫星流，月球边缘留下柔和日冕。向左拖动月球，星流向内回收，太阳与背景逐渐复明。
+
+按住月球左右拖动，球心跟着指针水平移动，星流会随手速拉长，也会随快速反向改变牵引。松手后按月球是否越过中点决定状态，并带着惯性回弹。默认从全食后的深色状态开始，也可通过上方链接从白天体验完整遮合过程。
 
 用键盘操作时，左右键分别选择浅色与深色，空格或回车切换状态。
 
-程序在球面上生成不同尺度的噪声与环形坑，依据表面起伏计算受光变化。黑洞与光带分别计算运动。球心锁在开关中线上，光带根据指针速度与方向拉伸，松手后用阻尼弹簧收拢。吸积盘由前后两层发光曲线构成，远侧曲线绕过黑洞上缘，近侧曲线从前方穿过。
+程序在球面上生成不同尺度的噪声与环形坑，依据表面起伏、月球位置和环境明暗计算月面受光。遮合程度控制夜色、钻石环和日冕，星流在遮合后继续扩散，复明时再逐步回收。月球运动与粒子牵引分别计算，松手后用阻尼弹簧收拢，静止后停止绘制。开启系统减少动态效果时，切换会直接到达目标状态。
 
 ```js
 window.eclipse.setOptions({ particles: 1200, speed: 1.2, glow: 0.8, stretch: 1.4 })
