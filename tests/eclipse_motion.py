@@ -44,6 +44,20 @@ def check(page):
         page.mouse.move(end, 386, steps=4)
         near(sample(32), end)
 
+    assert page.evaluate("eclipse.options.speed") == 0.6, "Unexpected default speed"
+    near(sample(32), 530)
+    page.mouse.click(530, 300)
+    slow_opening = [sample(500), sample(300), sample(200)]
+    print("default 0.6x opening at 500/800/1000ms", slow_opening)
+    assert slow_opening[0] > 400, "Default motion crossed the midpoint too early"
+    assert slow_opening[1] < 400, "Default motion did not cross the midpoint"
+    near(slow_opening[2], 270, tolerance=8)
+    near(sample(3000), 270)
+    page.keyboard.press("ArrowRight")
+    near(sample(4000), 530)
+
+    # Keep the original fixed 1x curve and interaction acceptance checks.
+    page.evaluate("eclipse.setOptions({speed: 1})")
     near(sample(32), 530)
     page.mouse.click(530, 300)
     opening = [sample(160), sample(128), sample(240), sample(1904)]

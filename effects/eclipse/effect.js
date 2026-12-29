@@ -11,7 +11,7 @@
   const root = document.documentElement;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const TAU = 2 * Math.PI;
-  const options = { particles: 2000, speed: 1, glow: 1, stretch: 1 };
+  const options = { particles: 2000, speed: 0.6, glow: 1, stretch: 1 };
   const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
   const mix = (a, b, t) => a + (b - a) * t;
   const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };

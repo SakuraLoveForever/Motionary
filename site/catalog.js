@@ -34,7 +34,7 @@ window.MOTIONARY = [
         "min": 0.5,
         "max": 2,
         "step": 0.1,
-        "value": 1,
+        "value": 0.6,
         "unit": "×"
       },
       {
@@ -56,7 +56,7 @@ window.MOTIONARY = [
         "unit": "×"
       }
     ],
-    "coverMs": 540
+    "coverMs": 900
   },
   {
     "id": "lotus",

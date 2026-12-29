@@ -129,6 +129,12 @@ def check_gallery(browser, base, errors):
     page.locator(".card[data-id=eclipse] .cover").click()
     page.wait_for_selector("#live-frame")
     page.wait_for_function("document.querySelector('#live-frame').contentWindow.eclipse?.dark")
+    speed = page.locator("#control-speed")
+    assert float(speed.input_value()) == 0.6
+    assert page.evaluate("document.querySelector('#live-frame').contentWindow.eclipse.options.speed") == 0.6
+    speed.press("End")
+    assert float(speed.input_value()) == 2
+    assert page.evaluate("document.querySelector('#live-frame').contentWindow.eclipse.options.speed") == 2
     page.locator("#play").click()
     page.wait_for_function("!document.querySelector('#live-frame').contentWindow.eclipse.dark")
     slider = page.locator("input[type=range]").first
@@ -138,6 +144,8 @@ def check_gallery(browser, base, errors):
     assert page.evaluate("document.querySelector('#live-frame').contentWindow.eclipse.options.particles") == 3000
     page.locator("#reset").click()
     assert before == slider.input_value()
+    assert float(speed.input_value()) == 0.6
+    assert page.evaluate("document.querySelector('#live-frame').contentWindow.eclipse.options.speed") == 0.6
     for tab in page.get_by_role("tab").all():
         path = ROOT / "effects" / "eclipse" / tab.get_attribute("data-file")
         tab.click()

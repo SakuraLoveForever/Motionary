@@ -21,7 +21,7 @@ console.log(window.eclipse.dark)
 | 参数 | 范围 | 默认值 |
 | --- | --- | --- |
 | 粒子数量 `particles` | 0–3000 | 2000 |
-| 切换速度 `speed` | 0.5–2 | 1 |
+| 切换速度 `speed` | 0.5–2 | 0.6 |
 | 光晕强度 `glow` | 0–2 | 1 |
 | 拉伸强度 `stretch` | 0–2 | 1 |
 

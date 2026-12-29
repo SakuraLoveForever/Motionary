@@ -42,19 +42,27 @@ def ease(start, end, frame):
 
 
 def eclipse_step(page, frame):
-    # Keep the verified drag, reversal and day/night sequence at 30 fps.
-    if frame in (11, 118):
-        page.mouse.move(636 if frame == 11 else 324, 360)
+    # Preserve both gesture paths; start the first 8 frames earlier and the
+    # second 15 frames later so the slower default can finish its star flow.
+    first_frame = frame + 8
+    second_frame = frame - 15
+    if first_frame == 11:
+        page.mouse.move(636, 360)
         page.mouse.down()
-    if 12 <= frame <= 71:
-        x = (636 - 134 * ease(12, 38, frame) + 94 * ease(40, 47, frame)
-             - 260 * ease(53, 71, frame))
-        page.mouse.move(x, 360 + 47 * math.sin(.1 * frame))
-    if 119 <= frame <= 150:
-        x = (324 + 178 * ease(119, 128, frame) - 82 * ease(129, 138, frame)
-             + 184 * ease(139, 150, frame))
-        page.mouse.move(x, 360 + 30 * math.cos(.13 * frame))
-    if frame in (72, 151):
+    if 12 <= first_frame <= 71:
+        x = (636 - 134 * ease(12, 38, first_frame) + 94 * ease(40, 47, first_frame)
+             - 260 * ease(53, 71, first_frame))
+        page.mouse.move(x, 360 + 47 * math.sin(.1 * first_frame))
+    if first_frame == 72:
+        page.mouse.up()
+    if second_frame == 118:
+        page.mouse.move(324, 360)
+        page.mouse.down()
+    if 119 <= second_frame <= 150:
+        x = (324 + 178 * ease(119, 128, second_frame) - 82 * ease(129, 138, second_frame)
+             + 184 * ease(139, 150, second_frame))
+        page.mouse.move(x, 360 + 30 * math.cos(.13 * second_frame))
+    if second_frame == 151:
         page.mouse.up()
 
 
