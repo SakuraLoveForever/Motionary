@@ -1,0 +1,19 @@
+{
+  "id": "lotus",
+  "number": "002",
+  "name": "莲池开关",
+  "english": "Lotus Pond Toggle",
+  "category": "开关",
+  "tags": ["WebGL", "睡莲", "荷花", "粒子", "涟漪", "萤火虫", "深浅色"],
+  "description": "睡莲滑向左侧，花瓣逐层合拢，萤火从花心散开。再点一次，月影退去，露珠落进池中。",
+  "hint": "点击莲池或左右拖动。方向键可切换昼夜。",
+  "reference": "https://x.com/justnadeem7/status/2137661115261923342",
+  "creator": null,
+  "controls": [
+    {"key":"speed", "label":"切换速度", "min":0.5, "max":2, "step":0.1, "value":1, "unit":"×"},
+    {"key":"fireflies", "label":"萤火密度", "min":0, "max":200, "step":10, "value":100, "unit":"%"},
+    {"key":"water", "label":"水面流速", "min":0, "max":2, "step":0.1, "value":1, "unit":"×"},
+    {"key":"glow", "label":"光晕", "min":0, "max":2, "step":0.1, "value":1, "unit":"×"}
+  ],
+  "coverMs": 1280
+}

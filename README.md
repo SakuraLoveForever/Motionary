@@ -9,11 +9,11 @@
 点击动图播放高清短片，或选择「在线体验」亲手操作。
 
 <!-- catalog:start -->
-| [001 · 日食开关](effects/eclipse/) |
-| :---: |
-| [![日食开关演示](effects/eclipse/preview.webp)](https://sakuraloveforever.github.io/Motionary/effects/eclipse/preview.mp4) |
-| Eclipse Toggle |
-| [▶ 高清视频](https://sakuraloveforever.github.io/Motionary/effects/eclipse/preview.mp4) · [在线体验](https://sakuraloveforever.github.io/Motionary/#effect/eclipse) |
+| [001 · 日食开关](effects/eclipse/) | [002 · 莲池开关](effects/lotus/) |
+| :---: | :---: |
+| [![日食开关演示](effects/eclipse/preview.webp)](https://sakuraloveforever.github.io/Motionary/effects/eclipse/preview.mp4) | [![莲池开关演示](effects/lotus/preview.webp)](https://sakuraloveforever.github.io/Motionary/effects/lotus/preview.mp4) |
+| Eclipse Toggle | Lotus Pond Toggle |
+| [▶ 高清视频](https://sakuraloveforever.github.io/Motionary/effects/eclipse/preview.mp4) · [在线体验](https://sakuraloveforever.github.io/Motionary/#effect/eclipse) | [▶ 高清视频](https://sakuraloveforever.github.io/Motionary/effects/lotus/preview.mp4) · [在线体验](https://sakuraloveforever.github.io/Motionary/#effect/lotus) |
 <!-- catalog:end -->
 
 ## 带走一个效果
@@ -48,3 +48,5 @@ node scripts/catalog.mjs --check
 本仓库自行编写的代码使用 [MIT 许可证](LICENSE)。转载或集成时请保留许可声明。
 
 [日食开关的灵感链接](https://x.com/sergizal/status/2137166712927592644) 记录了看到效果的地方，原始创作者尚未确认。月面、光照和粒子在网页中生成。封面、动图和视频均录自本项目的运行画面。外部参考作品的权利归各自权利人所有，不在本项目的许可范围内。
+
+[莲池开关的灵感链接](https://x.com/justnadeem7/status/2137661115261923342) 同样仅记录公开来源，原始创作者尚未确认。花瓣、叶片、水面、倒影和萤火由程序生成，封面、动图和视频均录自本项目运行画面。仓库不包含参考视频和原片纹理。
