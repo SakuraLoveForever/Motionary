@@ -21,7 +21,10 @@
   let query = '', category = '全部', routeId = 0, cleanups = [], hoverFrames = new Map(), toastTimer;
   const files = ['index.html', 'style.css', 'effect.js'];
   const sourceCache = new Map();
-  const urlFor = (entry, file = 'index.html') => `./effects/${entry.id}/${file}`;
+  const urlFor = (entry, file = 'index.html') => {
+    const version = entry.id === 'eclipse' && file !== 'cover.webp' ? '?v=6' : '';
+    return `./effects/${entry.id}/${file}${version}`;
+  };
   const getRoute = () => {
     try { return decodeURIComponent(location.hash.slice(1)); }
     catch { return ''; }
@@ -63,7 +66,8 @@
       iframe.src = urlFor(entry); iframe.className = 'preview-frame';
       iframe.title = entry.name + '动态预览'; iframe.tabIndex = -1; iframe.setAttribute('aria-hidden', 'true');
       item.iframe = iframe;
-      iframe.addEventListener('load', () => {
+      // Eclipse starts on the same outward burst as its cover.
+      if (entry.id !== 'eclipse') iframe.addEventListener('load', () => {
         item.action = setTimeout(() => {
           const api = apiFor(iframe);
           if (api && !reduced.matches) { if (api.toggle) api.toggle(); else api.play?.(); }
@@ -121,8 +125,14 @@
   }
   function renderDetail(entry) {
     const thisRoute = routeId;
+    const actions = entry.id === 'eclipse'
+      ? `<div class="eclipse-actions">
+          <button class="primary" type="button" id="replay" disabled>${icons.play}重播日食</button>
+          <button class="primary" type="button" id="play">切换深浅色</button>
+        </div>`
+      : `<button class="primary" type="button" id="play">${icons.play}播放动效</button>`;
     main.innerHTML = `<section class="detail-head"><a class="back" href="#"><span aria-hidden="true">←</span> 返回特效库</a><div class="detail-title-row"><div><h1><span class="ordinal">${esc(entry.number)}</span>${esc(entry.name)}</h1><p class="detail-English">${esc(entry.english)} / ${esc(entry.category)}</p></div><div class="detail-links">${saveButton(entry)}<a class="outline-button" aria-label="在 GitHub 查看${esc(entry.name)}" href="${repo}/tree/main/effects/${entry.id}" target="_blank" rel="noopener noreferrer"><span>GitHub</span> ↗</a><a class="outline-button" aria-label="独立打开${esc(entry.name)}" href="${urlFor(entry)}" target="_blank" rel="noopener noreferrer"><span>独立打开</span> ↗</a></div></div></section>
-      <section class="workbench" aria-label="${esc(entry.name)}交互实验"><div class="stage"><div class="frame-wrap" id="frame-wrap"><iframe id="live-frame" title="${esc(entry.name)}交互体验" src="${urlFor(entry)}" allow="fullscreen"></iframe></div><div class="stage-caption"><span><span class="live-dot"></span>${esc(entry.hint)}</span><button type="button" id="fullscreen">${icons.expand}全屏</button></div></div><aside class="controls" aria-label="特效参数"><div class="panel-label">调整参数<button class="reset" type="button" id="reset">重置 ↺</button></div>${entry.controls.map(c => `<label class="parameter"><span class="parameter-top"><span>${esc(c.label)}</span><output id="value-${c.key}" for="control-${c.key}">${controlValue(c)}</output></span><input type="range" id="control-${c.key}" data-control="${esc(c.key)}" min="${c.min}" max="${c.max}" step="${c.step}" value="${c.value}"></label>`).join('')}<button class="primary" type="button" id="play">${icons.play}${entry.id === 'eclipse' ? '切换深浅色' : '播放动效'}</button><p class="description">${esc(entry.description)}</p><div class="tags">${entry.tags.map(t => `<span>${esc(t)}</span>`).join('')}</div></aside></section>
+      <section class="workbench" aria-label="${esc(entry.name)}交互实验"><div class="stage"><div class="frame-wrap" id="frame-wrap"><iframe id="live-frame" title="${esc(entry.name)}交互体验" src="${urlFor(entry)}" allow="fullscreen"></iframe></div><div class="stage-caption"><span><span class="live-dot"></span>${esc(entry.hint)}</span><button type="button" id="fullscreen">${icons.expand}全屏</button></div></div><aside class="controls" aria-label="特效参数"><div class="panel-label">调整参数<button class="reset" type="button" id="reset">重置 ↺</button></div>${entry.controls.map(c => `<label class="parameter"><span class="parameter-top"><span>${esc(c.label)}</span><output id="value-${c.key}" for="control-${c.key}">${controlValue(c)}</output></span><input type="range" id="control-${c.key}" data-control="${esc(c.key)}" min="${c.min}" max="${c.max}" step="${c.step}" value="${c.value}"></label>`).join('')}${actions}<p class="description">${esc(entry.description)}</p><div class="tags">${entry.tags.map(t => `<span>${esc(t)}</span>`).join('')}</div></aside></section>
       <section class="source" aria-label="特效源码"><div class="source-toolbar"><div class="file-tabs" role="tablist" aria-label="源码文件">${files.map((f, i) => `<button type="button" class="file-tab" id="tab-${i}" role="tab" data-file="${f}" aria-selected="${i === 0}" aria-controls="source-panel" tabindex="${i === 0 ? 0 : -1}">${f}</button>`).join('')}</div><button type="button" class="copy" id="copy-source">${icons.copy}复制</button></div><div id="source-panel" role="tabpanel" aria-labelledby="tab-0" tabindex="0"><pre class="code"><code id="source-code">正在读取源码…</code></pre></div><div class="source-foot"><span>原生网页 · 可独立运行 · 无运行时依赖</span><a id="source-github" href="${repo}/blob/main/effects/${entry.id}/index.html" target="_blank" rel="noopener noreferrer">在 GitHub 查看 ↗</a></div></section>
       <div class="reference">${entry.reference ? `<span>参考资料已记录。${entry.creator ? `原作者 / ${esc(entry.creator)}` : '原作者尚未确认。'}实现方式与素材来源见项目说明。</span><a href="${esc(entry.reference)}" target="_blank" rel="noopener noreferrer">查看参考来源 ↗</a>` : `<span>这个词条暂未记录外部参考链接。实现方式与素材来源见项目说明。</span><a href="${repo}/blob/main/effects/${entry.id}/README.md" target="_blank" rel="noopener noreferrer">实现说明 ↗</a>`}</div>`;
     const iframe = document.querySelector('#live-frame');
@@ -130,10 +140,13 @@
     let activeFile = files[0], source = '', readSequence = 0;
     let loaded = false;
     const options = Object.fromEntries(entry.controls.map(c => [c.key, c.value]));
+    const replay = document.querySelector('#replay');
+    replay?.addEventListener('click', () => api()?.replay?.());
     function applyOptions() { api()?.setOptions(options); }
     iframe.addEventListener('load', () => {
       loaded = true;
       applyOptions();
+      if (replay) replay.disabled = !api()?.replay;
     });
     const play = document.querySelector('#play');
     play.addEventListener('click', () => {

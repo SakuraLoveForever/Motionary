@@ -723,6 +723,36 @@ input[type=range] {
 .primary:hover {
   background:#e0ff8d
 }
+.eclipse-actions {
+  grid-column:1/-1;
+  display:flex;
+  gap:9px
+}
+.eclipse-actions .primary {
+  flex:1;
+  padding-inline:6px;
+  white-space:nowrap
+}
+.eclipse-actions #replay:disabled {
+  opacity:.65;
+  cursor:wait
+}
+@media(prefers-reduced-motion:no-preference) {
+  .eclipse-actions #play {
+    background:#1e231b;
+    color:var(--acid);
+    border-color:#4c5844
+  }
+  .eclipse-actions #play:hover {
+    background:#2c3324;
+    border-color:var(--acid)
+  }
+}
+@media(prefers-reduced-motion:reduce) {
+  .eclipse-actions #replay {
+    display:none
+  }
+}
 .primary svg {
   width:13px;
   height:13px

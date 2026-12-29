@@ -143,25 +143,51 @@
   let echo = 0;
   // Wave time follows the overlap while approaching totality. Once closed,
   // the expanding ejecta and the adapting sky keep moving independently.
-  const state={night:1,pulse:0,pull:0,phase:0,wave:3.08,fromDark:true,dawn:false};
+  const state={night:1,pulse:0,pull:0,phase:0,wave:3.08,fromDark:true,dawn:false,returning:false};
+  let nightPeak=1, nightLow=1, nightArmed=false;
   const horizon=3.08;
   const shadeByPosition=p=>clamp((p-.316)/.684)**1.87;
+  const approachWave=p=>min(.33,.387*clamp((p-.59)/.394)**1.67);
+  function observeNightApproach(p) {
+    // Ignore the deliberate anticipation/recoil of a click. Real departures
+    // need 9% travel, then 5.5% back toward the sun before a new eruption.
+    if(motion?.kind==='charge')return;
+    nightLow=min(nightLow,p);
+    if(nightPeak-p>=.09)nightArmed=true;
+    if(nightArmed && p>=.87 && p-nightLow>=.055){
+      state.fromDark=false;
+      state.dawn=false;
+      state.returning=true;
+      state.wave=approachWave(p);
+      nightArmed=false;
+      nightPeak=nightLow=p;
+    }
+    if(!nightArmed){
+      nightPeak=max(nightPeak,p);
+      nightLow=p;
+    }
+  }
   function updateNight(dt=0) {
     const p=clamp(position), s=state;
     if(reduced.matches){
       s.dawn=false; s.wave=p*horizon; s.night=p; s.fromDark=p>.5;
       return;
     }
+    observeNightApproach(p);
     if(!dt)return;
     const darkening=shadeByPosition(p);
     if(!s.fromDark){
       s.dawn=false;
-      s.night=darkening;
-      const wave=.387*clamp((p-.59)/.394)**1.67;
-      s.wave=wave;
+      // Preserve sky continuity when reversing an unfinished dawn.
+      s.night=s.returning?mix(s.night,darkening,1-exp(-9*dt)):darkening;
+      s.wave=approachWave(p);
       if(p>=.984) s.fromDark=true;
     } else if(p>.977){
-      s.wave=min(horizon,s.wave+dt);
+      // Give the gold limb a readable half-second at the default 0.6x,
+      // then let the same 2000-particle field expand at its original rate.
+      const goldEnd=.429;
+      const slow=min(dt,max(0,(goldEnd-s.wave)/.33));
+      s.wave=min(horizon,s.wave+slow*.33+(dt-slow));
       if(s.wave>=horizon)s.dawn=false;
       s.night=min(1,max(darkening,s.night+dt*3.4));
     } else {
@@ -481,7 +507,7 @@
     const obscured=smooth(.925,.994,p);
     const end=dawn ? 1 : smooth(1.24,2.82,wave);
     const rim=obscured*(.875-.493*end);
-    const flare=dawn ? 0 : smooth(.87,.962,p)*(1-smooth(.332,.429,wave));
+    const flare=dawn ? 0 : smooth(.87,.962,p)*(1-smooth(.37,.429,wave));
     const umbra=dawn ? smooth(.68,.945,night)*smooth(.27,.71,p)*(1-smooth(.886,.99,p)) : after;
     drawBackdrop(night,warmth,after);
     ctx.setTransform(1,0,0,1,0,0);
@@ -536,7 +562,7 @@
     document.querySelector('meta[name="theme-color"]').content = target ? '#111116' : '#e8e8e5';
     if (changed) dispatchEvent(new CustomEvent('eclipsechange', {detail: {dark: target}}));
   }
-  function settle(dark) {
+  function settle(dark, notify = true) {
     motion = null;
     position = +Boolean(dark);
     velocity = 0;
@@ -545,7 +571,10 @@
     state.dawn=false;
     state.fromDark=!!position;
     state.wave=position*horizon;
-    emit(dark);
+    state.returning=false;
+    nightPeak=nightLow=position;
+    nightArmed=!dark;
+    if(notify)emit(dark);
     updateNight();
     wake();
   }
@@ -560,9 +589,23 @@
   }
   function choose(dark) {
     dark = Boolean(dark);
-    if (dark === target) return;
+    if (dark === target && motion?.kind !== 'replay') return;
     const resting = !motion && !dragging && Math.abs(position - +target) < .001;
     attract(dark, velocity, resting);
+  }
+  function replay() {
+    if(dragging){
+      const id=dragging.id;
+      dragging=null;
+      root.classList.remove('dragging');
+      if(button.hasPointerCapture(id))button.releasePointerCapture(id);
+    }
+    if(reduced.matches){settle(true);return;}
+    // Reset the picture without publishing a transient light-mode change.
+    settle(false,false);
+    emit(true);
+    motion={kind:'replay',from:0,elapsed:0,age:0};
+    wake();
   }
   function advance(dt) {
     if (dragging?.moved) {
@@ -571,7 +614,15 @@
     } else if (motion && !dragging) {
       motion.elapsed += dt;
       motion.age += dt;
-      if (motion.kind === 'charge') {
+      if (motion.kind === 'replay') {
+        const u=motion.elapsed, old=position;
+        // A slow approach, a visible retreat, then totality (~2.1s at 0.6x).
+        if(u<.4)position=.36*smooth(0,.4,u);
+        else if(u<.62)position=mix(.36,.19,smooth(.4,.62,u));
+        else position=mix(.19,1,smooth(.62,1.27,u));
+        velocity=(position-old)/max(dt,.0001);
+        if(u>=1.27){position=1;velocity=0;motion=null;}
+      } else if (motion.kind === 'charge') {
         const direction = +target - motion.from;
         const u = motion.elapsed;
         const old = position;
@@ -635,7 +686,9 @@
   button.addEventListener('pointerdown', event => {
     if (dragging || event.button !== 0) return;
     button.setPointerCapture(event.pointerId);
-    dragging = {id: event.pointerId, x: event.clientX, p: position, origin: target,
+    const interruptedReplay=motion?.kind==='replay';
+    if(interruptedReplay){motion=null;velocity=0;}
+    dragging = {interruptedReplay,id: event.pointerId, x: event.clientX, p: position, origin: target,
       lastX: event.clientX, lastAt: performance.now(), speed: 0, bias: 0, moved: false};
   });
   button.addEventListener('pointermove', event => {
@@ -675,7 +728,8 @@
     dragging = null;
     root.classList.remove('dragging');
     if (!drag.moved) {
-      if (!cancelled) choose(!target);
+      if(cancelled && drag.interruptedReplay)attract(drag.origin);
+      else if (!cancelled) choose(!target);
       wake();
       return;
     }
@@ -699,6 +753,7 @@
   });
   window.eclipse = Object.freeze({
     toggle() {choose(!target);},
+    replay,
     setOptions(values = {}) {
       if (!values || typeof values !== 'object') return;
       for (const [key, min, max] of [['particles', 0, 3000], ['speed', .5, 2], ['glow', 0, 2], ['stretch', 0, 2]]) {
@@ -716,5 +771,6 @@
     get dark() {return target;}
   });
   if(location.hash==='#day')settle(false);
+  else if(!reduced.matches)state.wave=.33;
   resize();
 })();
